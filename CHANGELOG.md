@@ -34,6 +34,20 @@
 - **profiles.yaml**: маркеры HTTP-клиентов/внешних систем/консьюмеров/кэш-приёмников
   и языки вынесены в YAML, загружаемый `markers.py`.
 
+### Changed
+
+- **Корпоративный CA в образе `api`** (корневой `Dockerfile`): сертификаты из `certs/`
+  (их кладёт CI) устанавливаются в системный store до первого сетевого вызова — apt,
+  curl за ArchGuard, pip — и пробрасываются в `REQUESTS_CA_BUNDLE`, `SSL_CERT_FILE`,
+  `CURL_CA_BUNDLE`, `PIP_CERT`. Сборка без сертификатов (в `certs/` только `.gitkeep`)
+  по-прежнему проходит.
+- **Tree-sitter: локальные грамматики вместо загрузок из сети** (Tree-sitter — основной
+  компонент анализа). `tree-sitter-language-pack` подтягивал manifest и `.so` с GitHub
+  в момент анализа и в контуре без интернета ронял каждый файл с `DownloadError`
+  (отчёт получался пустым). Заменён на пакеты `tree-sitter-<lang>` из Nexus; маппинг
+  языков и кеш `Language` — `analyzer/syntax/parsers.py`. Покрытие то же: Python, Java,
+  TypeScript/TSX, Go, C#, C++, C. Анализ работает offline и детерминированно.
+
 ### Removed
 
 - **C4-диаграмма и Graphviz удалены**: вкладка C4, `C4View`, Mermaid, эндпоинты
@@ -43,6 +57,10 @@
 
 ### Fixed
 
+- **`module 'tree_sitter' has no attribute '__version__'`**: в tree-sitter 0.25.2 нет
+  атрибута `__version__` (код писался под более новую версию), из-за чего
+  Tree-sitter-анализ падал целиком. Версия библиотеки теперь берётся из метаданных
+  пакета (`importlib.metadata`) с фолбэком, `syntax.version` в отчёте заполняется.
 - Внешние вызовы больше не определяются по **голому названию технологии**:
   `external_systems` в `profiles.yaml` переведены на эталонные шаблоны драйверов/библиотек
   (psycopg/jdbc/pymongo/mongoTemplate/redis./kafkaTemplate/…); доменные и Terraform-классы

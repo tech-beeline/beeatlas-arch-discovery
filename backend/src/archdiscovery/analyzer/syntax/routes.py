@@ -7,12 +7,12 @@ from pathlib import Path
 from typing import Any
 
 from tree_sitter import Node
-from tree_sitter_language_pack import get_parser
 
 from archdiscovery.analyzer.syntax.markers import (
     CONSUMER_ANNOTATION_RE,
     CONSUMER_KIND_BY_ANNOTATION,
 )
+from archdiscovery.analyzer.syntax.parsers import get_parser
 
 HTTP_DECORATOR_RE = re.compile(r"@(?:[A-Za-z_]\w*\.)?(get|post|put|delete|patch)\b", re.IGNORECASE)
 JAVA_MAPPING_RE = re.compile(r"@(Get|Post|Put|Delete|Patch)Mapping\b", re.IGNORECASE)

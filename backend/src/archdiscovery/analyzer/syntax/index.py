@@ -7,9 +7,9 @@ from pathlib import Path
 from typing import Any
 
 from tree_sitter import Node
-from tree_sitter_language_pack import get_parser
 
 from archdiscovery.analyzer.syntax.markers import HTTP_CLIENT_MARKERS, LANGUAGES
+from archdiscovery.analyzer.syntax.parsers import get_parser
 
 LANGUAGE_BY_SUFFIX = {
     suffix: language for language, suffixes in LANGUAGES.items() for suffix in suffixes
