@@ -26,6 +26,24 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1
 
+# Corporate CA certificates, same scheme as the other fdm-projects images: CI
+# drops the corporate .crt files into certs/ before the build, the repository
+# itself carries only .gitkeep, so an "empty" certs/ must still build.
+# Placed before the first network call because everything that follows verifies
+# TLS: the internal apt mirror, curl for ArchGuard and pip against the corporate
+# index. Copying the directory (not certs/*) keeps the glob from failing when
+# only .gitkeep is present; the placeholder is removed so the CA store stays clean.
+COPY certs/ /usr/local/share/ca-certificates/
+RUN rm -f /usr/local/share/ca-certificates/.gitkeep \
+    && update-ca-certificates
+
+# Clients that ignore the system trust store (requests/certifi, curl, pip) get
+# pointed at the merged bundle explicitly.
+ENV REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt \
+    SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
+    CURL_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt \
+    PIP_CERT=/etc/ssl/certs/ca-certificates.crt
+
 # Optional internal apt mirror (Debian bookworm uses the deb822 debian.sources).
 RUN if [ -n "$APT_MIRROR" ]; then \
       sed -i "s|http://deb.debian.org/|${APT_MIRROR}|g" \
@@ -36,10 +54,6 @@ RUN if [ -n "$APT_MIRROR" ]; then \
     && apt-get install -y --no-install-recommends \
         git ca-certificates curl doxygen default-jre-headless \
     && rm -rf /var/lib/apt/lists/*
-
-# Corporate CA is injected into certs/ by CI (public repo keeps only .gitkeep).
-COPY certs/ /usr/local/share/ca-certificates/
-RUN update-ca-certificates
 
 # ArchGuard scanner + analysers, verified by SHA256.
 RUN set -e; \
