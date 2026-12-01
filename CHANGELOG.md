@@ -47,6 +47,9 @@
   (отчёт получался пустым). Заменён на пакеты `tree-sitter-<lang>` из Nexus; маппинг
   языков и кеш `Language` — `analyzer/syntax/parsers.py`. Покрытие то же: Python, Java,
   TypeScript/TSX, Go, C#, C++, C. Анализ работает offline и детерминированно.
+  В `Dockerfile` сборка зависимостей получила `--timeout 120 --retries 10` и смоук
+  загрузки всех грамматик: Nexus докачивает «холодный» артефакт дольше дефолтных 15 c,
+  из-за чего CI падал на `tree-sitter-c-sharp`.
 
 ### Removed
 

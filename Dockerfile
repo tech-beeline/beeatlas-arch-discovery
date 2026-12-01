@@ -84,8 +84,13 @@ COPY backend/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN pip install \
       ${PIP_INDEX_URL:+--index-url "$PIP_INDEX_URL"} \
       ${PIP_TRUSTED_HOST:+--trusted-host "$PIP_TRUSTED_HOST"} \
+      --timeout 120 --retries 10 \
       ".[syntax]" \
     && chmod +x /usr/local/bin/docker-entrypoint.sh
+
+# Смоук сборки: все грамматики Tree-sitter должны грузиться без сети.
+RUN python -c "from archdiscovery.analyzer.syntax.parsers import get_parser; \
+    [get_parser(lang) for lang in ('python','java','typescript','tsx','go','csharp','cpp','c')]"
 
 EXPOSE 8000
 
