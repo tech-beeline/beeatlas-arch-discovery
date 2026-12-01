@@ -25,6 +25,9 @@ web/dist/
 data/
 *.log
 
+# ArchGuard vendored artifacts (not committed)
+.archguard-vendor/
+
 # OS / IDE
 .DS_Store
 .idea/

@@ -18,8 +18,6 @@ class Settings(BaseSettings):
     )
     data_dir: str = "/data"
 
-    gitlab_url: str = "https://gitlab.example.com"
-    gitlab_token: str | None = None
     token_encryption_key: str = DEFAULT_TOKEN_KEY
 
     clone_timeout: int = 1200
