@@ -4,6 +4,20 @@
 
 ### Added
 
+- **AMQP-CPP (C++)**: `channel->publish`/`channel->consume` классифицируются как
+  `rabbitmq`, если файл использует `AMQP::`/`amqpcpp` (в т.ч. через транзитивный
+  `#include`); цепочка `hl_mai_lab_06 /order` теперь показывает RabbitMQ.
+- **CMake-проекты как сервисы**: `CMakeLists.txt` с `add_executable` (в т.ч. через
+  `SET(VAR ...)`) дают отдельный контейнер-сервис в C4 и секцию `CMake` в deployment,
+  даже без Docker — для монорепо из shell-собранных C++-модулей.
+- **POCO-роуты через `HTTPRequestHandlerFactory`**: `createRequestHandler` +
+  `hasSubstr(request.getURI(), "/path")` → handler'ы `handleRequest` (например,
+  `hl_mai_lab_01..06`); сервис определяется по каталогу handler'а.
+- **RabbitMQ/Kafka из standalone-скриптов**: консьюмеры детектируются по вызовам
+  `pika.BlockingConnection`/`channel.basic_consume` (rabbitmq) и
+  `confluent_kafka`/`consumer.subscribe` (kafka); BFS стартует от вызовов верхнего
+  уровня, если у скрипта нет функций. `producer.flush()`/`consumer.poll()`
+  классифицируются по receiver'у (`producer`/`consumer`) и импорту MQ-библиотеки.
 - **Структурированные цепочки вызовов** (`report.chains`): начальная точка
   (протокол `rest/grpc/soap/rabbit/kafka`, идентификация endpoint/очередь/топик,
   исходник с номером строки) и упорядоченные шаги (номер, технология, идентификация
@@ -20,8 +34,28 @@
 - **profiles.yaml**: маркеры HTTP-клиентов/внешних систем/консьюмеров/кэш-приёмников
   и языки вынесены в YAML, загружаемый `markers.py`.
 
+### Removed
+
+- **C4-диаграмма и Graphviz удалены**: вкладка C4, `C4View`, Mermaid, эндпоинты
+  `/c4.model` и `/c4.svg`, `pipeline/model.py`, Structurizr-генератор,
+  `services/c4_graphviz.py`; пакет `graphviz` убран из образа `api`;
+  `architecture_snapshots.dsl/workspace` удалены (миграция 0002). ADR-0031.
+
 ### Fixed
 
+- Внешние вызовы больше не определяются по **голому названию технологии**:
+  `external_systems` в `profiles.yaml` переведены на эталонные шаблоны драйверов/библиотек
+  (psycopg/jdbc/pymongo/mongoTemplate/redis./kafkaTemplate/…); доменные и Terraform-классы
+  `PostgreSQL()`, `MongoDB()`, `Redis()`, `KafkaCluster()` больше не дают ложных
+  mongo/kafka/redis/postgresql-вызовов. Добавлена эвристика классов-обёрток
+  (`PostgresStore`, `RedisCache`, `KafkaProducer`).
+- Короткие HTTP-маркеры (`got`, `ky`, `fetch`) ищутся по границе слова: `mongoTemplate.find`
+  больше не классифицируется как HTTP из-за подстроки `got`.
+- Generic-методы учитывают **происхождение receiver'а**: голые `Query()`/`add()` не считаются
+  внешними вызовами, а операции над локальными коллекциями (`projects.add`, `seen.add`,
+  `containers.add`) не классифицируются как БД. Тип receiver'а ищется во вложенных функциях
+  и по базе цепочки (`x.setdefault(...).add`). Реальные `session.add`/`jdbcTemplate.update`/
+  `conn.commit`/`cur.execute` сохраняются.
 - Анализ больше не падает на OpenAPI, где ключи `responses` в YAML распарсились как
   `int` (`'int' object has no attribute 'startswith'`).
 - Syntax-handler'ы получают сервис из пути файла (`services/<name>/…`), а не имя
@@ -101,6 +135,13 @@
   из карточек систем; публичные `/graph/*` API удалены, Neo4j остаётся внутренним.
 - Удалены лишние API: `/structurizr`, `/structurizr.dsl`, `/structurizr.json`,
   `/graph/elements`, `/graph/dependencies`.
+
+### Removed
+
+- **C4-диаграмма и Graphviz удалены**: вкладка C4, `C4View`, Mermaid, эндпоинты
+  `/c4.model` и `/c4.svg`, `pipeline/model.py`, Structurizr-генератор,
+  `services/c4_graphviz.py`; пакет `graphviz` убран из образа `api`;
+  `architecture_snapshots.dsl/workspace` удалены (миграция 0002). ADR-0031.
 
 ### Fixed
 

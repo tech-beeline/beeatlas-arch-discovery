@@ -1,7 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import {
-    getC4Model,
     getReport,
     getResults,
     getRun,
@@ -42,14 +41,6 @@ export const useGetResultsQuery = (runId?: string | null) => {
     return useQuery({
         queryKey: [RUNS_PREFIX, 'RESULTS', runId],
         queryFn: () => getResults(runId!).then((res) => res.data),
-        enabled: !!runId,
-    });
-};
-
-export const useGetC4ModelQuery = (runId?: string | null) => {
-    return useQuery({
-        queryKey: [RUNS_PREFIX, 'C4', runId],
-        queryFn: () => getC4Model(runId!).then((res) => res.data),
         enabled: !!runId,
     });
 };

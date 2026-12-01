@@ -41,3 +41,71 @@ def test_poco_routes_and_external_calls(tmp_path: Path) -> None:
 
     kinds = {item["output"]["kind"] for item in result["outbound_calls"]}
     assert kinds == {"postgresql", "redis", "rabbitmq"}
+
+
+def test_poco_factory_routes(tmp_path: Path) -> None:
+    (tmp_path / "factory.h").write_text(
+        "#include <Poco/Net/HTTPRequestHandlerFactory.h>\n"
+        "class UserHandler : public Poco::Net::HTTPRequestHandler {\n"
+        "public:\n"
+        "  void handleRequest(Poco::Net::HTTPServerRequest&, Poco::Net::HTTPServerResponse&) {}\n"
+        "};\n"
+        "class PizzaHandler : public Poco::Net::HTTPRequestHandler {\n"
+        "public:\n"
+        "  void handleRequest(Poco::Net::HTTPServerRequest&, Poco::Net::HTTPServerResponse&) {}\n"
+        "};\n"
+        "class HTTPRequestFactory : public Poco::Net::HTTPRequestHandlerFactory {\n"
+        "public:\n"
+        "  Poco::Net::HTTPRequestHandler* createRequestHandler(const Poco::Net::HTTPServerRequest& request) {\n"
+        '    if (hasSubstr(request.getURI(), "/user") || hasSubstr(request.getURI(), "/auth"))\n'
+        "      return new UserHandler();\n"
+        '    if (hasSubstr(request.getURI(), "/order"))\n'
+        "      return new PizzaHandler();\n"
+        "    return 0;\n"
+        "  }\n"
+        "};\n",
+        encoding="utf-8",
+    )
+    from archdiscovery.analyzer.syntax.analyze import analyze_syntax
+
+    result = analyze_syntax(tmp_path, tmp_path / "syntax.json")
+    routes = {(item["path"], item["handler"]["class"]) for item in result["handlers"]}
+    assert ("/user", "UserHandler") in routes
+    assert ("/auth", "UserHandler") in routes
+    assert ("/order", "PizzaHandler") in routes
+
+
+def test_poco_amqp_publish_detected(tmp_path: Path) -> None:
+    (tmp_path / "main.cpp").write_text(
+        "#include <amqpcpp.h>\n"
+        "namespace database {\n"
+        "class Queue {\n"
+        "public:\n"
+        "  void send(const std::string& val) {\n"
+        '    channel->declareQueue("orders");\n'
+        '    channel->publish("", "orders", val);\n'
+        "  }\n"
+        "  std::unique_ptr<AMQP::Channel> channel;\n"
+        "};\n"
+        "}\n"
+        "class UserHandler : public Poco::Net::HTTPRequestHandler {\n"
+        "public:\n"
+        "  void handleRequest(Poco::Net::HTTPServerRequest&, Poco::Net::HTTPServerResponse&) {\n"
+        "    database::Queue q;\n"
+        '    q.send("x");\n'
+        "  }\n"
+        "};\n"
+        "class HTTPRequestFactory : public Poco::Net::HTTPRequestHandlerFactory {\n"
+        "public:\n"
+        "  Poco::Net::HTTPRequestHandler* createRequestHandler(const Poco::Net::HTTPServerRequest& request) {\n"
+        '    if (hasSubstr(request.getURI(), "/order")) return new UserHandler();\n'
+        "    return 0;\n"
+        "  }\n"
+        "};\n",
+        encoding="utf-8",
+    )
+    from archdiscovery.analyzer.syntax.analyze import analyze_syntax
+
+    result = analyze_syntax(tmp_path, tmp_path / "syntax.json")
+    kinds = {item["output"]["kind"] for item in result["outbound_calls"]}
+    assert "rabbitmq" in kinds

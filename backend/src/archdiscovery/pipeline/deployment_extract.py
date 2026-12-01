@@ -209,6 +209,50 @@ def _parse_gitlab_ci(document: dict | None, relative: str) -> dict:
     }
 
 
+CMAKE_PROJECT_RE = re.compile(r"\bproject\s*\(\s*([^\s\)]+)", re.IGNORECASE)
+CMAKE_EXECUTABLE_RE = re.compile(r"\badd_executable\s*\(\s*([^\s\)]+)", re.IGNORECASE)
+CMAKE_SET_RE = re.compile(
+    r"\bset\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s+(?:\"([^\"]+)\"|([A-Za-z0-9_.+-]+))",
+    re.IGNORECASE,
+)
+CMAKE_VAR_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+
+
+def _cmake_variables(text: str) -> dict[str, str]:
+    variables: dict[str, str] = {}
+    for name, quoted, plain in CMAKE_SET_RE.findall(text):
+        variables[name] = quoted or plain
+    return variables
+
+
+def _cmake_resolve(value: str, variables: dict[str, str]) -> str | None:
+    match = CMAKE_VAR_RE.fullmatch(value)
+    if match:
+        return variables.get(match.group(1))
+    return None if CMAKE_VAR_RE.search(value) else value
+
+
+def _parse_cmake(text: str, relative: str) -> dict[str, Any] | None:
+    """CMake-проект с add_executable — самостоятельный исполняемый сервис."""
+    variables = _cmake_variables(text)
+    targets = [
+        resolved
+        for raw in CMAKE_EXECUTABLE_RE.findall(text)
+        if (resolved := _cmake_resolve(raw, variables))
+    ]
+    if not targets:
+        return None
+    project_match = CMAKE_PROJECT_RE.search(text)
+    project = _cmake_resolve(project_match.group(1), variables) if project_match else None
+    directory = relative.rsplit("/", 1)[0] if "/" in relative else "."
+    return {
+        "file": relative,
+        "directory": directory,
+        "project": project,
+        "targets": targets,
+    }
+
+
 def extract_deployment(repo_path: Path) -> dict:
     result: dict[str, Any] = {
         "compose": [],
@@ -217,6 +261,7 @@ def extract_deployment(repo_path: Path) -> dict:
         "helm": [],
         "argocd": [],
         "gitlab_ci": [],
+        "cmake": [],
     }
 
     for path in repo_path.rglob("*"):
@@ -231,6 +276,14 @@ def extract_deployment(repo_path: Path) -> dict:
                 result["compose"].append(_parse_compose(document, relative, repo_path))
         elif name == "dockerfile" or name.startswith("dockerfile.") or name == "containerfile":
             result["dockerfiles"].append(_parse_dockerfile(path, relative))
+        elif name == "cmakelists.txt":
+            try:
+                text = path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            parsed = _parse_cmake(text, relative)
+            if parsed is not None:
+                result["cmake"].append(parsed)
         elif name == "chart.yaml":
             document = _load_yaml(path)
             if isinstance(document, dict):
@@ -253,5 +306,6 @@ def extract_deployment(repo_path: Path) -> dict:
         "helm_charts": len(result["helm"]),
         "argocd_apps": len(result["argocd"]),
         "gitlab_ci_files": len(result["gitlab_ci"]),
+        "cmake_executables": sum(len(item["targets"]) for item in result["cmake"]),
     }
     return result

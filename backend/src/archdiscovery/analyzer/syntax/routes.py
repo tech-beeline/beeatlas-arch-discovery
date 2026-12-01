@@ -242,6 +242,7 @@ def build_handlers(files: list[dict[str, Any]], repo_path: Path) -> list[dict[st
         elif language == "csharp":
             handlers.extend(csharp_routes(file_entry))
     handlers.extend(userver_routes(files, repo_path))
+    handlers.extend(poco_factory_routes(files, repo_path))
     handlers.sort(key=lambda item: (item["handler"]["file"], item["handler"]["line"], item["path"]))
     return handlers
 
@@ -494,6 +495,90 @@ def cpp_routes(file_entry: dict[str, Any], repo_path: Path) -> list[dict[str, An
     return list(unique.values())
 
 
+def poco_factory_routes(files: list[dict[str, Any]], repo_path: Path) -> list[dict[str, Any]]:
+    """POCO HTTPRequestHandlerFactory: createRequestHandler → handlers по URI."""
+    class_files: dict[str, list[str]] = {}
+    for file_entry in files:
+        if file_entry["language"] != "cpp":
+            continue
+        for class_name in file_entry["classes"]:
+            class_files.setdefault(class_name, []).append(file_entry["file"])
+
+    def _best_file(candidates: list[str], factory_file: str) -> str:
+        factory_parts = factory_file.split("/")[:-1]
+        best = candidates[0]
+        best_score = -1
+        for candidate in candidates:
+            candidate_parts = candidate.split("/")[:-1]
+            score = 0
+            for left, right in zip(factory_parts, candidate_parts, strict=False):
+                if left != right:
+                    break
+                score += 1
+            if score > best_score:
+                best_score = score
+                best = candidate
+        return best
+
+    routes: list[dict[str, Any]] = []
+    for file_entry in files:
+        if file_entry["language"] != "cpp":
+            continue
+        path = repo_path / file_entry["file"]
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if "HTTPRequestHandlerFactory" not in text or "createRequestHandler" not in text:
+            continue
+        match = re.search(
+            r"createRequestHandler\s*\([^)]*\)\s*\{(.*?)\n\s*\}",
+            text,
+            re.DOTALL,
+        )
+        if match is None:
+            continue
+        parts = re.split(r"return\s+new\s+([A-Za-z_]\w*)", match.group(1))
+        for index in range(1, len(parts), 2):
+            condition_text = parts[index - 1]
+            handler_class = parts[index]
+            handler_file = (
+                _best_file(class_files[handler_class], file_entry["file"])
+                if handler_class in class_files
+                else file_entry["file"]
+            )
+            paths: set[str] = set()
+            paths.update(re.findall(r'hasSubstr\([^,]+,\s*"([^"]+)"\)', condition_text))
+            paths.update(re.findall(r'\.find\(\s*"([^"]+)"\s*\)', condition_text))
+            paths.update(re.findall(r'getURI\(\)\s*==\s*"([^"]+)"', condition_text))
+            for route_path in paths:
+                if not route_path.startswith("/"):
+                    route_path = "/" + route_path
+                routes.append(
+                    {
+                        "method": "ANY",
+                        "path": route_path,
+                        "handler": {
+                            "file": handler_file,
+                            "line": 1,
+                            "symbol": "handleRequest",
+                            "class": handler_class,
+                            "language": "cpp",
+                            "framework": "POCO",
+                        },
+                        "source": {"file": file_entry["file"], "line": 1},
+                        "framework": "POCO",
+                        "confidence": 0.6,
+                    }
+                )
+
+    unique: dict[tuple, dict[str, Any]] = {}
+    for route in routes:
+        key = (route["method"], route["path"], route["handler"]["symbol"], route["handler"]["file"])
+        unique.setdefault(key, route)
+    return list(unique.values())
+
+
 def _cpp_class_name(node: Node, source: bytes) -> str | None:
     name = node.child_by_field_name("name")
     return _cpp_text(name, source) if name is not None else None
@@ -638,6 +723,56 @@ def _consumer_topic(raw: str) -> str:
     return match.group(1) if match else ""
 
 
+_MQ_IMPORT_MARKERS = {
+    "rabbitmq": ("pika", "aio_pika", "aio-pika", "amqp"),
+    "kafka": ("confluent_kafka", "aiokafka", "kafkapython", "kafka"),
+}
+
+
+def _mq_kind_from_imports(imports: str) -> str | None:
+    text = imports.lower()
+    for kind, markers in _MQ_IMPORT_MARKERS.items():
+        if any(marker in text for marker in markers):
+            return kind
+    return None
+
+
+def _mq_calls_consumers(file_entry: dict[str, Any]) -> list[dict[str, Any]]:
+    """Консьюмеры MQ-библиотек (pika basic_consume, confluent_kafka subscribe)."""
+    kind = _mq_kind_from_imports(" ".join(file_entry.get("imports", [])))
+    if kind is None:
+        return []
+    consumers: list[dict[str, Any]] = []
+    for call in file_entry.get("calls", []):
+        callee = str(call.get("callee") or "").lower()
+        if kind == "rabbitmq":
+            if not callee.endswith(("basic_consume", "consume")):
+                continue
+        elif not callee.endswith("subscribe"):
+            continue
+        literals = [
+            str(value).strip("'\"") for value in call.get("literals") or [] if str(value).strip()
+        ]
+        topic = literals[0] if literals else ""
+        consumers.append(
+            {
+                "kind": kind,
+                "operation": f"CONSUME {topic}" if topic else f"CONSUME {kind}",
+                "topic": topic,
+                "handler": {
+                    "file": call["file"],
+                    "line": call["line"],
+                    "symbol": call.get("caller") or "",
+                    "class": call.get("owner_class"),
+                    "language": file_entry["language"],
+                    "framework": kind,
+                },
+                "source": {"file": call["file"], "line": call["line"]},
+            }
+        )
+    return consumers
+
+
 def build_consumers(files: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """MQ-консьюмеры (RabbitMQ/JMS/Kafka/NATS/Celery) как старт цепочки."""
     consumers: list[dict[str, Any]] = []
@@ -668,4 +803,5 @@ def build_consumers(files: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     "source": {"file": annotation["file"], "line": annotation["line"]},
                 }
             )
+        consumers.extend(_mq_calls_consumers(file_entry))
     return consumers

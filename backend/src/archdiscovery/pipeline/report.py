@@ -12,12 +12,44 @@ from archdiscovery.pipeline.schema_datamodel import (
 HTTP_METHODS = ("get", "post", "put", "delete", "patch", "head", "options")
 
 
-def _service_from_source(source: str) -> str:
+_GENERIC_TOP_DIRS = {
+    "src",
+    "source",
+    "lib",
+    "app",
+    "internal",
+    "cmd",
+    "pkg",
+    "main",
+    "backend",
+    "frontend",
+    "server",
+    "client",
+    "code",
+    "test",
+    "tests",
+    "docs",
+    "build",
+    "include",
+    "bin",
+    "core",
+    "utils",
+    "common",
+    "web",
+    "api",
+}
+
+
+def _service_from_source(source: str) -> str | None:
     match = re.search(r"services/([^/]+)/", source)
     if match:
         return match.group(1)
     parts = [part for part in source.split("/") if part]
-    return parts[-2] if len(parts) > 1 else (parts[0] if parts else "unknown")
+    if len(parts) > 1:
+        if parts[0].lower() in _GENERIC_TOP_DIRS:
+            return None
+        return parts[0]
+    return parts[0] if parts else None
 
 
 def _split_image(image: str | None) -> tuple[str | None, str | None]:
@@ -80,7 +112,7 @@ def _build_api(specs: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     if not isinstance(operation, dict):
                         continue
                     tags = [tag for tag in operation.get("tags") or [] if isinstance(tag, str)]
-                    service = tags[0] if tags else _service_from_source(name)
+                    service = tags[0] if tags else (_service_from_source(name) or "unknown")
                     description = str(
                         operation.get("summary")
                         or operation.get("description")
@@ -96,7 +128,7 @@ def _build_api(specs: list[dict[str, Any]]) -> list[dict[str, Any]]:
                         ),
                     )
         elif kind == "annotations":
-            service = str(raw.get("service") or _service_from_source(name))
+            service = str(raw.get("service") or _service_from_source(name) or "unknown")
             framework = str(raw.get("framework") or "annotations")
             source = str(raw.get("file") or name)
             for endpoint in raw.get("endpoints") or []:
@@ -128,7 +160,7 @@ def _build_api(specs: list[dict[str, Any]]) -> list[dict[str, Any]]:
                         ),
                     )
         elif kind == "graphql":
-            service = str(raw.get("service") or _service_from_source(name))
+            service = str(raw.get("service") or _service_from_source(name) or "unknown")
             for operation in raw.get("operations") or []:
                 if not isinstance(operation, dict) or not operation.get("operation"):
                     continue
@@ -199,6 +231,19 @@ def _dockerfile_services(deployment: dict[str, Any]) -> list[dict[str, Any]]:
                 [],
             )
         )
+    return result
+
+
+def _cmake_services(projects: list[Any]) -> list[dict[str, Any]]:
+    result = []
+    for cmake in projects:
+        if not isinstance(cmake, dict) or not cmake.get("targets"):
+            continue
+        directory = str(cmake.get("directory") or ".")
+        name = str(
+            cmake.get("project") or (directory.rsplit("/", 1)[-1] if directory != "." else "cmake")
+        )
+        result.append(_deployment_service(name, None, [], []))
     return result
 
 
@@ -291,6 +336,10 @@ def _build_deployment(deployment: dict[str, Any]) -> list[dict[str, Any]]:
             "method": "GitLab CI",
             "services": _gitlab_services(deployment.get("gitlab_ci") or []),
         },
+        {
+            "method": "CMake",
+            "services": _cmake_services(deployment.get("cmake") or []),
+        },
     ]
     return [item for item in result if item["services"]]
 
@@ -310,10 +359,11 @@ def attach_flow_services(
         enriched = dict(flow)
         input_ = dict(flow.get("input") or {})
         operation = input_.get("operation")
-        if not input_.get("service"):
-            input_["service"] = operation_to_service.get(operation) or _service_from_source(
-                str(input_.get("handler", {}).get("file", ""))
-            )
+        # Файл handler'а уникально определяет сервис (каталог/префикс services/);
+        # маппинг operation→service — запасной вариант.
+        input_["service"] = _service_from_source(
+            str(input_.get("handler", {}).get("file", ""))
+        ) or operation_to_service.get(operation)
         enriched["input"] = input_
         result.append(enriched)
     return result

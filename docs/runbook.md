@@ -72,7 +72,7 @@ API_URL=http://localhost:8000 GITLAB_URL=https://gitlab.com/group/repo \
 ```
 
 Смоук: создаёт проект (или использует `PROJECT_ID`), запускает анализ, ждёт `done`,
-проверяет `report`, `results`, `c4.model` и `c4.svg`.
+проверяет `report` и `results`.
 
 ## 5. Логи и очередь
 
@@ -133,8 +133,6 @@ docker run --rm -v archdiscovery_data:/data -v "$PWD":/backup alpine \
 | C++-анализатор упал | артефакт `pipeline_warnings` в `/results`; логи `api`; doxygen в образе |
 | ArchGuard по языку упал | блок `errors` в артефакте `archguard`; Java/Python продолжают работать (TS-парсер 2.3.0 падает на части синтаксиса) |
 | Submodules не склонированы | `git clone --recurse-submodules` требует доступ к URL подмодулей; проверьте `.gitmodules` и токен |
-| C4 `503 graphviz unavailable` | пересоберите `api` (`graphviz`/`fdp` в образе), проверьте `docker compose exec api fdp -V` |
-| C4 пустая/мелкая | откройте `GET /api/runs/{id}/c4.svg`, используйте масштаб 150–200%; Mermaid — как fallback |
 | JSON-отчёт пустой/404 | проверьте `GET /api/runs/{id}/report`; для старых запусков отчёт собирается лениво, для новых — на этапе analysis; логи `api` |
 | `/handlers` пустой | artifact `syntax` в `/results`; проверьте языки (Java/TS/Python/C++/Go/C#/C), логи `api`, наличие Tree-sitter в образе (`pip show tree-sitter-language-pack`) |
 | `/outbound-calls` пустой | P2 ищет HTTP и внешние БД/кэш/очереди по callee/imports; проверьте `outbound_calls` в artifact и лимиты глубины |

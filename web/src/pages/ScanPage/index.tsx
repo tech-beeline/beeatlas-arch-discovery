@@ -3,7 +3,6 @@ import { useNavigate, useParams } from 'react-router-dom';
 
 import { useGetProjectQuery } from 'api/queries/projects';
 import {
-    useGetC4ModelQuery,
     useGetReportQuery,
     useGetResultsQuery,
     useGetRunsQuery,
@@ -14,16 +13,15 @@ import { Button } from 'components/ui/Button';
 import { Select } from 'components/ui/Select';
 import { ApiFlowsPanel } from 'features/scan/components/ApiFlowsPanel';
 import { ApiView } from 'features/scan/components/ApiView';
-import { C4View } from 'features/scan/components/C4View';
 import { DataModelsPanel } from 'features/scan/components/DataModelsPanel';
 import { DeploymentView } from 'features/scan/components/DeploymentView';
 import { OverviewPanel } from 'features/scan/components/OverviewPanel';
 import { TechTable } from 'features/scan/components/TechTable';
 import { ROUTES } from 'router/const';
-import type { C4Model, Run, RunReport, RunResults } from 'types';
+import type { Run, RunReport, RunResults } from 'types';
 import { formatDate, formatDuration, message, stageLabel, statusLabel } from 'utils/formatters';
 
-type Tab = 'overview' | 'c4' | 'api' | 'flows' | 'tech' | 'deployment' | 'data';
+type Tab = 'overview' | 'api' | 'flows' | 'tech' | 'deployment' | 'data';
 
 function initialTab(): Tab {
     return new URLSearchParams(window.location.search).has('op') ? 'api' : 'overview';
@@ -31,21 +29,12 @@ function initialTab(): Tab {
 
 const TABS: Array<{ id: Tab; label: string }> = [
     { id: 'overview', label: 'Обзор' },
-    { id: 'c4', label: 'C4' },
     { id: 'api', label: 'API' },
     { id: 'flows', label: 'API-потоки' },
     { id: 'tech', label: 'Технологии' },
     { id: 'deployment', label: 'Deployment' },
     { id: 'data', label: 'Модель данных' },
 ];
-
-function c4ServiceCount(model: C4Model | null): number {
-    if (!model) return 0;
-    return model.softwareSystems.reduce((total, system) => {
-        const containers = system.containers ?? [];
-        return total + (containers.length > 0 ? containers.length : 1);
-    }, 0);
-}
 
 function hasApiData(report: RunReport | null, results: RunResults | null): boolean {
     return Boolean(results?.api_specs.length || report?.api.length);
@@ -103,12 +92,10 @@ export const ScanPage = () => {
 
     const done = activeRunStatus === 'done';
     const resultsQuery = useGetResultsQuery(done ? activeRunIdValue : null);
-    const c4Query = useGetC4ModelQuery(done ? activeRunIdValue : null);
     const reportQuery = useGetReportQuery(done ? activeRunIdValue : null);
     const startMutation = useStartRunMutation();
 
     const results = resultsQuery.data ?? null;
-    const c4Model = c4Query.data ?? null;
     const report = reportQuery.data ?? null;
 
     async function handleStart() {
@@ -124,7 +111,6 @@ export const ScanPage = () => {
     }
 
     const visibleTabs = TABS.filter((item) => {
-        if (item.id === 'c4') return c4ServiceCount(c4Model) > 1;
         if (item.id === 'api') return hasApiData(report, results);
         if (item.id === 'deployment') return hasDeploymentData(report, results);
         if (item.id === 'flows') return Boolean(report?.api_flows.length);
@@ -133,7 +119,7 @@ export const ScanPage = () => {
     });
     const effectiveTab = visibleTabs.some((item) => item.id === tab) ? tab : 'overview';
     const progress = Math.max(0, Math.min(100, activeRun?.progress ?? 0));
-    const error = projectQuery.error ?? runsQuery.error ?? resultsQuery.error ?? c4Query.error ?? reportQuery.error;
+    const error = projectQuery.error ?? runsQuery.error ?? resultsQuery.error ?? reportQuery.error;
 
     return (
         <div className="page">
@@ -243,10 +229,6 @@ export const ScanPage = () => {
                                 <p className="muted">Загрузка результатов…</p>
                             ) : effectiveTab === 'overview' ? (
                                 <OverviewPanel run={activeRun} results={results} report={report} runId={activeRun.id} />
-                            ) : effectiveTab === 'c4' && !c4Model ? (
-                                <p className="muted">Для этого запуска нет C4-модели — запустите анализ заново.</p>
-                            ) : effectiveTab === 'c4' && c4Model ? (
-                                <C4View runId={activeRun.id} model={c4Model} />
                             ) : effectiveTab === 'api' ? (
                                 <ApiView specs={results.api_specs} />
                             ) : effectiveTab === 'flows' ? (

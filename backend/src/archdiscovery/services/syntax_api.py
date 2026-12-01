@@ -28,11 +28,44 @@ def load_syntax_handlers(session: Session, run_id: Any) -> list[dict[str, Any]]:
 
 
 _SERVICE_RE = re.compile(r"services/([^/]+)/")
+_GENERIC_TOP_DIRS = {
+    "src",
+    "source",
+    "lib",
+    "app",
+    "internal",
+    "cmd",
+    "pkg",
+    "main",
+    "backend",
+    "frontend",
+    "server",
+    "client",
+    "code",
+    "test",
+    "tests",
+    "docs",
+    "build",
+    "include",
+    "bin",
+    "core",
+    "utils",
+    "common",
+    "web",
+    "api",
+}
 
 
 def _service_from_path(path: str) -> str | None:
     match = _SERVICE_RE.search(path)
-    return match.group(1) if match else None
+    if match:
+        return match.group(1)
+    # Монорепо без префикса services/: сервис — каталог верхнего уровня,
+    # если он не является общим (src/lib/app/...).
+    parts = [part for part in path.split("/") if part]
+    if len(parts) > 1 and parts[0].lower() not in _GENERIC_TOP_DIRS:
+        return parts[0]
+    return None
 
 
 def _existing_endpoints(specs: list[dict[str, Any]]) -> set[tuple[str, str]]:

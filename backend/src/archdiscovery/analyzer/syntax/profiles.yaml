@@ -69,18 +69,28 @@ http_clients:
   - cprget
 
 external_systems:
+  # Эталонные шаблоны ДРАЙВЕРОВ/БИБЛИОТЕК, а не названий технологий.
+  # Голые слова (postgres/mongo/redis/kafka) намеренно исключены: иначе доменные
+  # классы вида PostgreSQL(), MongoDB(), Redis(), KafkaCluster() (например,
+  # Terraform-провайдеры) ложно классифицируются как внешние вызовы.
+  # Для C++ оставлены namespace-формы (postgres::, redis::, mongo::, kafka::),
+  # для Python/Node/Go — модульные (redis., mongo., kafka.).
   - kind: redis
-    pattern: '(redis|jedis|lettuce|redisson|ioredis|go-redis|stackexchange\.redis|valkey)'
+    pattern: '(redis-py|redis::|redis\.|redis_|redistemplate|stringredistemplate|jedis|lettuce|redisson|ioredis|go-redis|stackexchange\.redis|aioredis|valkey)'
   - kind: mongodb
-    pattern: '(mongo|mongotemplate|mongoose|mongoengine|mongodb)'
+    pattern: '(pymongo|motor|mongoengine|mongoose|mongotemplate|mongo_client|mongoclient|mongo::|mongo_)'
   - kind: neo4j
     pattern: '(neo4j|org\.neo4j|cypher|janusgraph|arangodb)'
   - kind: elasticsearch
     pattern: '(elasticsearch|opensearch|meilisearch|solr)'
+  - kind: clickhouse
+    pattern: '(clickhouse-driver|clickhouse_driver|clickhouse-connect|clickhouse_connect|clickhouse::|clickhouse\.)'
+  - kind: mysql
+    pattern: '(pymysql|mysqlclient|mysql-connector|mysql2|mariadb|go-sql-driver|jdbc:mysql|mysql::|mysql_|mysql\.)'
   - kind: rabbitmq
     pattern: '(rabbit|pika|amqp|rabbittemplate|amqplib|amqp091|amqp10)'
   - kind: kafka
-    pattern: '(kafka|kafkatemplate|confluent|kafkajs|sarama|franz-go|kafka-go)'
+    pattern: '(kafka-python|kafka::|kafka\.|kafka_|kafkaproducer|kafkaconsumer|kafkatemplate|confluent|kafkajs|sarama|franz-go|kafka-go|aiokafka)'
   - kind: jms
     pattern: '(jms|activemq|ibmmq|ibm.?mq|artemis|jmslistener|jmstemplate)'
   - kind: nats
@@ -92,11 +102,11 @@ external_systems:
   - kind: memcached
     pattern: '(memcache|memcached|pymemcache|aiomcache)'
   - kind: postgresql
-    pattern: '(postgres|psycopg|asyncpg|jdbc|jdbctemplate|r2dbc|pgx)'
+    pattern: '(psycopg2?|asyncpg|jdbc|jdbctemplate|r2dbc|pgx|lib/pq|node-postgres|postgres::|postgres_|poco/data/postgres|poco::data::postgres|cockroachdb)'
   - kind: s3
     pattern: '(\bs3\b|boto3|aws-sdk/client-s3|minio|gcs|azure.?blob|blobstorage)'
   - kind: database
-    pattern: '(sqlalchemy|datasource|repository|mybatis|hibernate|dbcontext|entityframework|gorm|sqlx|database/sql|peewee|drizzle|knex|sequelize|prisma|typeorm|sqlserver|mysql|sqlite|oracle|mssql|mariadb|cassandra|dynamodb|cosmos)'
+    pattern: '(sqlalchemy|datasource|repository|mybatis|hibernate|dbcontext|entityframework|gorm|sqlx|database/sql|peewee|drizzle|knex|sequelize|prisma|typeorm|sqlserver|sqlite|oracle|mssql|cassandra|dynamodb|cosmos|poco/data|poco::data|pocodata)'
 
 generic_methods:
   execute: [postgresql, database]

@@ -8,7 +8,6 @@ from fastapi.responses import JSONResponse
 
 from archdiscovery import __version__
 from archdiscovery.api.routes import (
-    c4,
     frontend,
     handlers,
     health,
@@ -54,7 +53,6 @@ app.include_router(report.router)
 app.include_router(handlers.router)
 app.include_router(outbound.router)
 app.include_router(frontend.router)
-app.include_router(c4.router)
 
 
 @app.exception_handler(NotFoundError)

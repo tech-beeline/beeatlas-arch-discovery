@@ -34,7 +34,7 @@ RUN if [ -n "$APT_MIRROR" ]; then \
     fi \
     && apt-get update \
     && apt-get install -y --no-install-recommends \
-        git ca-certificates curl graphviz fonts-dejavu-core doxygen default-jre-headless \
+        git ca-certificates curl doxygen default-jre-headless \
     && rm -rf /var/lib/apt/lists/*
 
 # Corporate CA is injected into certs/ by CI (public repo keeps only .gitkeep).

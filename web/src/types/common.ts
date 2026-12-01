@@ -115,41 +115,6 @@ export interface RunResults {
     artifacts: Artifact[];
 }
 
-export interface C4Component {
-    id: string;
-    name: string;
-}
-
-export interface C4Container {
-    id: string;
-    name: string;
-    technology?: string;
-    components?: C4Component[];
-}
-
-export interface C4System {
-    id: string;
-    name: string;
-    technology?: string;
-    containers?: C4Container[];
-}
-
-export interface C4Relationship {
-    sourceId: string;
-    destinationId: string;
-    description?: string;
-    properties?: {
-        protocol?: string;
-        transport?: string;
-        port?: string;
-    };
-}
-
-export interface C4Model {
-    softwareSystems: C4System[];
-    relationships: C4Relationship[];
-}
-
 export interface ReportTechnology {
     name: string;
     type: string;

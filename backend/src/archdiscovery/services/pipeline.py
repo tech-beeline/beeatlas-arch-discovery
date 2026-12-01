@@ -27,14 +27,8 @@ from archdiscovery.pipeline.dispatch import (
 )
 from archdiscovery.pipeline.graphql_extract import extract_graphql_specs
 from archdiscovery.pipeline.grpc_extract import extract_grpc_specs
-from archdiscovery.pipeline.model import build_model
 from archdiscovery.pipeline.openapi_extract import extract_openapi_specs
 from archdiscovery.pipeline.report import build_report
-from archdiscovery.pipeline.structurizr import (
-    generate_dsl,
-    generate_json,
-    validate_workspace,
-)
 from archdiscovery.pipeline.tech_detect import detect_technologies
 from archdiscovery.vcs.clone import clone_repository, detect_default_branch
 
@@ -85,6 +79,22 @@ def _advance(
     session.commit()
 
 
+def _count_services(deployment: dict) -> int:
+    """Число развёртываемых сервисов: compose-сервисы + Dockerfile + CMake-модули."""
+    names: set[str] = set()
+    for compose in deployment.get("compose") or []:
+        for service in compose.get("services") or []:
+            if service.get("name"):
+                names.add(str(service["name"]))
+    for dockerfile in deployment.get("dockerfiles") or []:
+        if dockerfile.get("file"):
+            names.add(str(dockerfile["file"]))
+    for cmake in deployment.get("cmake") or []:
+        if cmake.get("directory"):
+            names.add(str(cmake["directory"]))
+    return max(1, len(names))
+
+
 def _decrypt_token(project: Project) -> str | None:
     if not project.token_encrypted:
         return None
@@ -103,7 +113,7 @@ def execute_run(
     frontend_dispatch: FrontendDispatchFn | None = None,
     keep_repos: bool | None = None,
 ) -> AnalysisRun | None:
-    """Клон → детект → анализаторы → API/deployment → JSON-отчёт/C4."""
+    """Клон → детект → анализаторы → API/deployment → JSON-отчёт."""
     run = session.get(AnalysisRun, run_id)
     if run is None:
         return None
@@ -301,14 +311,7 @@ def execute_run(
         session.commit()
         _advance(session, run, stage="model", progress=80)
 
-        model = build_model(
-            project_name=project.name,
-            technologies=tech_payload,
-            api_specs=specs,
-            deployment=deployment,
-            cpp_artifact=cpp_artifact,
-        )
-        services_count = len([element for element in model.elements if element.type == "container"])
+        services_count = _count_services(deployment)
         _advance(
             session,
             run,
@@ -316,9 +319,6 @@ def execute_run(
             progress=90,
             services_count=services_count,
         )
-        workspace = generate_json(model)
-        validate_workspace(workspace)
-        dsl = generate_dsl(model)
         report = build_report(
             technologies=tech_payload,
             api_specs=specs,
@@ -331,8 +331,6 @@ def execute_run(
             ArchitectureSnapshot(
                 project_id=project.id,
                 run_id=run.id,
-                dsl=dsl,
-                workspace=workspace,
                 report=report,
             )
         )
@@ -342,7 +340,7 @@ def execute_run(
             run,
             stage="finalize",
             progress=95,
-            detail={"message": "Сборка отчёта и C4", "unit": "files"},
+            detail={"message": "Сборка отчёта", "unit": "files"},
         )
 
         if warnings:

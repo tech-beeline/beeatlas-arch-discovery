@@ -1,12 +1,11 @@
 import type {
-    C4Model,
     PagedTasks,
     Run,
     RunReport,
     RunResults,
 } from 'types';
 
-export type { C4Model, PagedTasks, Run, RunReport, RunResults };
+export type { PagedTasks, Run, RunReport, RunResults };
 
 export interface ITaskListParams {
     status?: string;

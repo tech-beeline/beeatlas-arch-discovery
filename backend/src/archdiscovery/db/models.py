@@ -144,8 +144,6 @@ class ArchitectureSnapshot(Base):
     run_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("analysis_runs.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    dsl: Mapped[str] = mapped_column(Text, nullable=False)
-    workspace: Mapped[dict] = mapped_column(JSONType, nullable=False)
     report: Mapped[dict | None] = mapped_column(JSONType, nullable=True)
     generated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

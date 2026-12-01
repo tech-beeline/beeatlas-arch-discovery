@@ -198,6 +198,9 @@ def analyze_file(path: Path, repo: Path) -> dict[str, Any]:
     source = path.read_bytes()
     tree = parser.parse(source)
     relative = str(path.relative_to(repo))
+    lowered = source.decode("utf-8", "replace").lower()
+    # Библиотеки, использование которых видно в тексте файла (в т.ч. через заголовки).
+    uses_amqp = "amqp::" in lowered or "amqpcpp" in lowered
 
     imports: list[str] = []
     classes: list[str] = []
@@ -299,15 +302,30 @@ def analyze_file(path: Path, repo: Path) -> dict[str, Any]:
             continue
         class_text = source[owner["start"] : owner["end"]].decode("utf-8", "replace")
         class_types[owner["name"]] = _infer_types(class_text)
+    own_types: list[dict[str, str]] = []
     for method in methods:
         method_text = source[method["start"] : method["end"]].decode("utf-8", "replace")
+        own_types.append(_infer_types(method_text))
+    for index, method in enumerate(methods):
         types = dict(class_types.get(method.get("class") or "", {}))
-        types.update(_infer_types(method_text))
+        # Типы из объемлющих функций (вложенные функции видят переменные внешней).
+        enclosing: list[tuple[int, dict[str, Any]]] = [
+            (other_index, other)
+            for other_index, other in enumerate(methods)
+            if other_index != index
+            and other["start"] <= method["start"]
+            and method["end"] <= other["end"]
+        ]
+        enclosing.sort(key=lambda item: item[1]["end"] - item[1]["start"], reverse=True)
+        for other_index, _ in enclosing:
+            types.update(own_types[other_index])
+        types.update(own_types[index])
         method["types"] = types
 
     return {
         "file": relative,
         "language": language,
+        "uses_amqp": uses_amqp,
         "imports": imports,
         "classes": classes,
         "functions": functions,

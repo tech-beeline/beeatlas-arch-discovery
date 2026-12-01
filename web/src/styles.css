@@ -538,19 +538,6 @@ p {
   font-size: 0.85rem;
 }
 
-.c4 {
-  background: var(--paper);
-  border: 1px solid var(--ink);
-  border-radius: var(--radius);
-  padding: 16px;
-  overflow: auto;
-}
-.c4 svg {
-  max-width: 100%;
-  height: auto;
-}
-
-
 .grid-2 {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
@@ -1352,30 +1339,6 @@ p {
   }
 }
 
-
-/* --- C4 Graphviz --- */
-.c4-toolbar {
-  align-items: center;
-}
-
-.c4-graphviz {
-  max-height: 78vh;
-  min-height: 420px;
-  padding: 12px;
-  overflow: auto;
-  background: #ffffff;
-  border: 2px solid #141414;
-  border-radius: 18px;
-}
-
-.c4-graphviz img {
-  display: block;
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  height: auto;
-  margin: 0 auto;
-}
 
 /* --- Post-analysis compact card and JSON report --- */
 .scan-compact {

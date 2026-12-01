@@ -209,7 +209,8 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) { ... }
 | Express/Fastify | `app.get/post`, `router.get/post`, `fastify.get/post` | 0.60 |
 | FastAPI | `@router.post`, `@app.get`, `APIRouter(prefix=...)` | 0.90 |
 | Flask | `@app.route(..., methods=[...])` | 0.80 |
-| C++ POCO | класс `HTTPRequestHandler`, `dispatch`/`handleRequest`, `method` + `segments` | 0.80 |
+| C++ POCO (`dispatch`) | класс `HTTPRequestHandler`, `dispatch`, `method` + `segments` | 0.80 |
+| C++ POCO (factory) | `HTTPRequestHandlerFactory::createRequestHandler` + `hasSubstr(request.getURI(), "/path")` → `handleRequest` | 0.60 |
 | C++ userver | класс `HttpHandler(Base/JsonBase)` + `HandleRequestThrow`/`HandleRequest`; path из `kName` | 0.70 |
 | C++ boost::asio / boost::beast | функция `handle_request(http::request/response)` | 0.60 |
 | Go (gin/echo/chi) | `r.GET("/path", handler)` — AST re-parse, извлечение метода/пути/имени handler | 0.60 |
@@ -244,6 +245,17 @@ public void listen(String message) { repo.save(message); }
 ```
 
 → `input.operation = "CONSUME orders"`, `input.source = "kafka"`.
+
+Помимо аннотаций, консьюмеры детектируются **по вызовам MQ-библиотек**:
+
+| Библиотека | Признак | `input.source` |
+|---|---|---|
+| `pika` / `aio_pika` / `amqp` | `channel.basic_consume(queue=…)` / `.consume(…)` | `rabbitmq` |
+| `confluent_kafka` / `aiokafka` | `consumer.subscribe([…])` | `kafka` |
+
+Очередь/топик берётся из первого string-литерала вызова. Скрипты без функций
+(module-level, как `09_rabbit/server.py`) тоже поддерживаются: BFS стартует от
+вызовов верхнего уровня файла, а `handler.symbol` = `""`.
 
 > Go/C#-консьюмеры (sarama/amqp `Consume`, Confluent.Kafka `Consume()`-polling) пока
 > не детектируются статически — это отдельная доработка.
@@ -324,22 +336,37 @@ HTTP. `kind = "http"`.
 
 ### 7.2. Внешние системы (`EXTERNAL_PATTERNS`)
 
-| kind | Маркеры (callee / target-класс) |
+Маркеры — это **эталонные шаблоны драйверов/библиотек**, а не голые названия
+технологий. Голые слова (`postgres`/`mongo`/`redis`/`kafka`) намеренно исключены:
+иначе доменные классы `PostgreSQL()`, `MongoDB()`, `Redis()`, `KafkaCluster()`
+(например, Terraform-провайдеры) ложно классифицируются как внешние вызовы.
+
+| kind | Шаблоны драйверов/библиотек |
 |---|---|
-| `redis` | redis, jedis, lettuce, redisson, ioredis, go-redis, stackexchange.redis, valkey |
+| `redis` | redis-py, `redis::`, `redis.`, `redis_`, redistemplate, stringredistemplate, jedis, lettuce, redisson, ioredis, go-redis, stackexchange.redis, aioredis, valkey |
 | `memcached` | memcache, memcached, pymemcache, aiomcache |
-| `mongodb` | mongo, mongotemplate, mongoose, mongoengine |
+| `mongodb` | pymongo, motor, mongoengine, mongoose, mongotemplate, mongo_client, mongoclient, `mongo::`, `mongo_` |
 | `neo4j` | neo4j, org.neo4j, cypher, janusgraph, arangodb |
 | `elasticsearch` | elasticsearch, opensearch, meilisearch, solr |
-| `postgresql` | postgres, psycopg, asyncpg, jdbc, jdbctemplate, r2dbc, pgx |
-| `database` | sqlalchemy, datasource, repository, mybatis, hibernate, dbcontext, entityframework, gorm, sqlx, database/sql, peewee, drizzle, knex, sequelize, prisma, typeorm, sqlserver, mysql, sqlite, oracle, mssql, mariadb, cassandra, dynamodb, cosmos |
+| `clickhouse` | clickhouse-driver, clickhouse_driver, clickhouse-connect, clickhouse_connect, `clickhouse::`, `clickhouse.` |
+| `mysql` | pymysql, mysqlclient, mysql-connector, mysql2, mariadb, go-sql-driver, `jdbc:mysql`, `mysql::`, `mysql_`, `mysql.` |
+| `postgresql` | psycopg2?, asyncpg, jdbc, jdbctemplate, r2dbc, pgx, lib/pq, node-postgres, `postgres::`, `postgres_`, cockroachdb |
+| `database` | sqlalchemy, datasource, repository, mybatis, hibernate, dbcontext, entityframework, gorm, sqlx, database/sql, peewee, drizzle, knex, sequelize, prisma, typeorm, sqlserver, sqlite, oracle, mssql, cassandra, dynamodb, cosmos |
 | `rabbitmq` | rabbit, pika, amqp, rabbittemplate, amqplib, amqp091, amqp10 |
-| `kafka` | kafka, kafkatemplate, confluent, kafkajs, sarama, franz-go, kafka-go |
+| `kafka` | kafka-python, `kafka::`, `kafka.`, `kafka_`, kafkaproducer, kafkaconsumer, kafkatemplate, confluent, kafkajs, sarama, franz-go, kafka-go, aiokafka |
 | `jms` | jms, activemq, ibmmq, ibm.mq, artemis, jmslistener, jmstemplate |
 | `nats` | nats, stan., nats.connect |
 | `sqs` | amazonsqs, `\bsqs\b` |
 | `pubsub` | pubsub, google.cloud.pubsub, azureservicebus, servicebus |
 | `s3` | s3, boto3, aws-sdk/client-s3, minio, gcs, azure.blob, blobstorage |
+
+Дополнительно работает эвристика **классов-обёрток** `<Технология><Suffix>`
+(Suffix: Store/Repository/Client/Connection/Cache/Producer/Consumer/Template/Session/…):
+`PostgresStore`, `RedisCache`, `KafkaProducer` — реальные адаптеры и классифицируются;
+`PostgreSQL()`, `MongoDB()`, `Redis()`, `KafkaCluster()` — нет.
+
+HTTP-маркеры коротких библиотек (`got`, `ky`, `fetch`, …) ищутся по **границе слова**,
+поэтому `got` не совпадает с `mon*got*emplate`.
 
 ### 7.3. Generic-методы (`GENERIC_EXTERNAL_METHODS`)
 
@@ -365,6 +392,27 @@ HTTP. `kind = "http"`.
   (Jackson) и голый `get()` не классифицируются как Redis.
 - `sendMessage*` больше не матчится паттерном `sqs` — метод `sendMessageToProcess`
   внутреннего сервиса резолвится дальше до реального RabbitMQ-вызова.
+- **AMQP-CPP (C++)**: если файл содержит `AMQP::`/`amqpcpp` (даже через транзитивный
+  заголовок), вызовы `channel->publish`/`channel->consume` классифицируются как
+  `rabbitmq` (флаг `uses_amqp` в syntax-index).
+
+**Происхождение объекта (provenance).** Перед классификацией generic-метода проверяется
+receiver (объект, у которого вызван метод):
+
+1. **Нет receiver** — голые `Query()`, `add()`, `commit()` не считаются внешними:
+   это не метод на объекте-клиенте (например, `Query()` из FastAPI — не запрос в БД).
+2. **Receiver — локальная коллекция** (`projects.add`, `seen.add`, `containers.update`):
+   если тип receiver'а — `list/set/dict/map/…` (в т.ч. из аннотаций `seen: Set[str]`),
+   имя — известный контейнер, или имя во множественном числе (`projects`, `resources`),
+   операция относится к коллекции, а не к БД. Тип ищется и во **вложенных функциях**
+   (они видят переменные объемлющей функции), и по **базе цепочки**
+   (`x.setdefault(...).add` → тип `x`). Исключение — DB-имена (`session`, `db`,
+   `repository`, `jdbcTemplate`, `connection`, `cursor`, …), даже во множественном числе.
+3. **Receiver — объект доступа к БД/кэшу/очереди** (`session.add`, `self._session.commit`,
+   `jdbcTemplate.update`) — классифицируется по imports.
+4. **Receiver — MQ-клиент** (`producer`, `consumer`, `publisher`, …):
+   `producer.flush()`, `consumer.poll()` классифицируются как `kafka`/`rabbitmq`
+   по импорту файла (`confluent_kafka`, `pika`).
 
 ### 7.4. Результат классификации
 
@@ -391,9 +439,9 @@ HTTP. `kind = "http"`.
 - `status = "partial"` (P2);
 - `confidence = 0.75`, если у внешнего вызова есть URL-литерал, иначе `0.65`;
 - `input.service` проставляется в [`pipeline/report.py`](../backend/src/archdiscovery/pipeline/report.py)
-  (`attach_flow_services`) по маппингу `operation → service` из `report.api`
-  (annotations/OpenAPI/gRPC/GraphQL/syntax-handler'ы); fallback — `_service_from_source`
-  по файлу handler.
+  (`attach_flow_services`): приоритет — каталог handler'а (`services/<name>/` или
+  каталог верхнего уровня, кроме `src/lib/app/...`); fallback — маппинг `operation → service`
+  из `report.api`.
 
 `resolved` появится в P3 (конкретная внешняя операция/endpoint).
 
@@ -568,15 +616,16 @@ GET /orders/{}
 загружаемый модулем `markers.py`:
 
 1. `http_clients` — список HTTP-клиент-маркеров;
-2. `external_systems` — `(kind, pattern)`; порядок важен: специфичные раньше общих
-   (`database` — последним);
-3. `generic_methods` — метод → список kinds;
+2. `external_systems` — эталонные шаблоны **драйверов/библиотек** `(kind, pattern)`;
+   порядок важен: специфичные раньше общих (`database` — последним); голые названия
+   технологий не добавляйте — для них есть эвристика классов-обёрток;
+3. `generic_methods` — метод → список kinds; для generic-методов работает проверка
+   provenance (receiver обязателен; локальные коллекции исключаются);
 4. `consumer_annotations` — `(annotation, kind)` для MQ-консьюмеров;
 5. `cache_receivers` — приёмники для generic get/set (receiver-guard);
 6. `languages` — расширения файлов по языкам.
 
-Если нужен новый `kind` — добавить label в UI (`ApiFlowsPanel.kindLabel`) и, при
-необходимости, в `PROTOCOL_BY_IMAGE` C4-модели.
+Если нужен новый `kind` — добавить label в UI (`ApiFlowsPanel.technologyLabel`).
 
 ---
 
