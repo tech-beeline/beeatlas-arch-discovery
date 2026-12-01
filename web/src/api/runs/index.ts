@@ -4,7 +4,6 @@ import { API_URL } from 'api/const';
 import Api from 'utils/api/axiosWrapper';
 
 import type {
-    C4Model,
     PagedTasks,
     Run,
     RunReport,
@@ -30,10 +29,6 @@ export const getTasks = (params: ITaskListParams = {}): AxiosPromise<PagedTasks>
 
 export const getResults = (runId: string): AxiosPromise<RunResults> => {
     return Api.get({ url: `${API_URL}runs/${runId}/results` });
-};
-
-export const getC4Model = (runId: string): AxiosPromise<C4Model> => {
-    return Api.get({ url: `${API_URL}runs/${runId}/c4.model` });
 };
 
 export const getReport = (runId: string): AxiosPromise<RunReport> => {

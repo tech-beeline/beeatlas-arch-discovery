@@ -1,11 +1,17 @@
+# API build context (root). Web is built from ./web with its own .dockerignore.
 .git
+.github
+.gitlab-ci*
 .venv
 data
+docs
+web
+backend/tests
+docker-compose.yml
+.archguard-vendor
+
 **/__pycache__
 **/*.pyc
 **/.pytest_cache
 **/.mypy_cache
 **/.ruff_cache
-web/node_modules
-web/dist
-docs

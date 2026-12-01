@@ -200,12 +200,13 @@ def build_call_chains(
     data_models: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Группирует потоки по входной точке и строит упорядоченные шаги."""
-    groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    groups: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
     for flow in api_flows:
-        groups[str(flow["input"]["operation"])].append(flow)
+        service = str(flow["input"].get("service") or "")
+        groups[(service, str(flow["input"]["operation"]))].append(flow)
 
     chains: list[dict[str, Any]] = []
-    for operation, flows in groups.items():
+    for (service, operation), flows in groups.items():
         ordered = sorted(
             flows,
             key=lambda item: (str(item["output"]["file"]), int(item["output"]["line"])),
@@ -217,7 +218,7 @@ def build_call_chains(
             "identification": operation,
             "file": handler.get("file"),
             "line": handler.get("line"),
-            "service": entry_input.get("service"),
+            "service": service or None,
         }
         steps: list[dict[str, Any]] = []
         for index, flow in enumerate(ordered, 1):

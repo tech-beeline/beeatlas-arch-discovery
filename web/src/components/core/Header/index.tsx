@@ -30,7 +30,7 @@ export const Header: React.FC = () => {
                 </span>
                 <div>
                     <StyledTitle>ArchDiscovery</StyledTitle>
-                    <StyledSubtitle>Архитектура из кода GitHub/GitLab · C4 + JSON</StyledSubtitle>
+                    <StyledSubtitle>Архитектура из кода GitHub/GitLab · JSON-отчёт</StyledSubtitle>
                 </div>
             </StyledBrand>
             <StyledNav>

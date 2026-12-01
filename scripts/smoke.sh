@@ -107,9 +107,5 @@ assert "calls" in data
 print("available:", data.get("available"), "| outbound:", len(data["calls"]))
 PY
 
-log "c4"
-curl -fsS "$API_URL/api/runs/$RUN_ID/c4.model" >/dev/null || fail "c4 model"
-curl -fsS "$API_URL/api/runs/$RUN_ID/c4.svg" -o /tmp/smoke-c4.svg || fail "c4 svg"
-grep -q '<svg' /tmp/smoke-c4.svg || fail "c4 svg is empty"
 
 log "SMOKE OK (run $RUN_ID)"

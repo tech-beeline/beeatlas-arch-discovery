@@ -27,17 +27,18 @@
 | [0017](0017-projects-ux.md) | Два таба, пагинация проектов и прогресс сканирования | Принято |
 | [0018](0018-api-catalog.md) | API-каталог вместо Redoc | Принято |
 | [0019](0019-forceatlas2-graph.md) | ForceAtlas2 и перетаскиваемые узлы графа | Заменено: UI-граф убран |
-| [0020](0020-graphviz-c4.md) | Graphviz C4 container diagram (по мотивам VARP) | Принято |
+| [0020](0020-graphviz-c4.md) | Graphviz C4 container diagram (по мотивам VARP) | Заменено ADR-0031 |
 | [0021](0021-json-report.md) | Единый JSON-отчёт вместо Structurizr | Принято |
 | [0022](0022-postgres-only.md) | PostgreSQL-only, без Neo4j | Принято |
 | [0023](0023-tree-sitter-syntax.md) | Tree-sitter syntax-index для API-handler'ов | Принято |
 | [0024](0024-outbound-callgraph.md) | Call graph handler → outbound API | Принято |
 | [0025](0025-external-services-flow.md) | Не-HTTP внешние вызовы в API flow | Принято |
 | [0026](0026-poco-cpp.md) | C++/POCO в API-flow | Принято |
-| [0027](0027-container-dedupe.md) | Дедупликация контейнеров C4 по build source | Принято |
+| [0027](0027-container-dedupe.md) | Дедупликация контейнеров C4 по build source | Заменено ADR-0031 |
 | [0028](0028-three-services-db-queue.md) | Три сервиса и очередь задач в PostgreSQL | Принято |
 | [0029](0029-data-model-analysis.md) | Анализ модели данных сервиса (S1–S3 + линковка) | Принято |
 | [0030](0030-call-chains.md) | Структурированные цепочки вызовов (entry + шаги) | Принято |
+| [0031](0031-remove-c4-diagram.md) | Удаление C4-диаграммы и Graphviz | Принято |
 
 ## Шаблон записи
 

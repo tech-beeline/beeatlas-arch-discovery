@@ -37,6 +37,23 @@ EXTERNAL_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
     if isinstance(item, dict) and item.get("kind") and item.get("pattern")
 )
 
+# Для матчинга ИМПОРТОВ (generic-метод + import технологии) допустимы и «голые»
+# имена модулей: импорт модуля `postgres` — сильный сигнал, в отличие от callee.
+_IMPORT_WORDS: tuple[tuple[str, str], ...] = (
+    ("postgresql", r"postgres(?:ql)?"),
+    ("mongodb", r"mongo(?:db)?"),
+    ("redis", r"redis"),
+    ("kafka", r"kafka"),
+    ("rabbitmq", r"rabbit|amqp"),
+    ("mysql", r"mysql|mariadb"),
+    ("clickhouse", r"clickhouse"),
+    ("neo4j", r"neo4j"),
+    ("s3", r"\bs3\b"),
+)
+IMPORT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
+    (kind, re.compile(pattern, re.IGNORECASE)) for kind, pattern in _IMPORT_WORDS
+)
+
 GENERIC_EXTERNAL_METHODS: dict[str, set[str]] = {
     str(method): {str(kind) for kind in kinds}
     for method, kinds in (_PROFILES.get("generic_methods") or {}).items()

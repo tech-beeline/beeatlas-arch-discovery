@@ -13,28 +13,28 @@
 - Принять URL репозитория **GitHub** или **GitLab** (HTTP(S)); публичные — без токена,
   приватные — с access token. Ветка может быть указана или определена автоматически.
 - Выполнить полный цикл статического анализа кода.
-- Построить архитектурную модель (C4-ориентированную): системы/сервисы, контейнеры, компоненты,
-  зависимости, вызовы API, обращения к БД.
+- Построить архитектурную модель: сервисы, зависимости, вызовы API, обращения к БД,
+  модель данных и цепочки вызовов.
 - Извлечь модель развёртывания из IaC/конфигурации в репозитории (Dockerfile, docker-compose,
   Kubernetes, Helm, ArgoCD, GitLab CI).
 - Сгенерировать спецификации API (OpenAPI, gRPC, GraphQL, аннотации фреймворков).
 - Сформировать реестр технологий и библиотек.
-- Отдать единый JSON-отчёт и визуализировать C4/API/технологии/deployment в вебе.
+- Отдать единый JSON-отчёт и визуализировать API-потоки/технологии/deployment в вебе.
 
 ## 2. Ключевые архитектурные решения (кратко)
 
 | # | Решение | Значение | Статус |
 |---|---------|----------|--------|
 | 1 | Бэкенд | Python + FastAPI | Принято |
-| 2 | БД | PostgreSQL (метаданные/артефакты/JSON-отчёт/C4) | Принято |
-| 3 | Веб-визуализация | Свой вьюер (Graphviz/Mermaid + API-каталог) | Принято |
+| 2 | БД | PostgreSQL (метаданные/артефакты/JSON-отчёт) | Принято |
+| 3 | Веб-визуализация | Свой вьюер (API-каталог, цепочки, отчёт) | Принято |
 | 4 | Модель выполнения | Асинхронная очередь в PostgreSQL (один воркер) | Принято |
 | 5 | Анализаторы | In-process в `api` (ArchGuard, doxygen, tree-sitter) | Принято |
 | 6 | Источники развёртывания | Dockerfile/compose, k8s, Helm, ArgoCD, GitLab CI | Принято |
 | 7 | Источники API | OpenAPI, gRPC/protobuf, GraphQL, аннотации фреймворков | Принято |
 | 8 | Аутентификация | Одиночный пользователь / внутренний | Принято |
 | 9 | Формат результата | единый JSON-отчёт (technologies/api/deployment) | Принято |
-| 10 | Хранение графа | PostgreSQL JSONB (C4-модель) | Принято |
+| 10 | Хранение отчёта | PostgreSQL JSONB | Принято |
 | 11 | Выполнение анализа | Фоновый поток в `api` + локальный volume `/data` | Принято |
 | 12 | Доступ к GitLab/GitHub | access token (опционально) | Принято |
 | 13 | Провайдеры | GitHub (public) + GitLab, авто-ветка | Принято |
@@ -44,7 +44,7 @@
 
 Полный реестр — в [`docs/adr/README.md`](adr/README.md).
 
-## 3. Системный контекст (C4: Context)
+## 3. Системный контекст
 
 ```mermaid
 flowchart LR
@@ -59,9 +59,9 @@ flowchart LR
 - **GitHub / GitLab** — источник исходного кода. Публичные репозитории клонируются
   анонимно, приватные — по access token; провайдер определяется по URL.
 - **Реестры образов** — необязательно: определения образов из Dockerfile/k8s/Helm.
-- **PostgreSQL** — метаданные/артефакты/отчёт/C4.
+- **PostgreSQL** — метаданные/артефакты/отчёт.
 
-## 4. Контейнеры (C4: Containers)
+## 4. Контейнеры (docker-compose)
 
 ```mermaid
 flowchart TB
@@ -76,13 +76,13 @@ flowchart TB
 | Контейнер | Технология | Назначение |
 |-----------|------------|------------|
 | `web` | React + TS (Vite) + Emotion + axios + TanStack Query + zustand + react-router-dom, unprivileged nginx | SPA: ввод URL, список проектов/запусков, визуализация |
-| `api` | Python + FastAPI + Graphviz + Java 21 + Tree-sitter + инструменты анализа | REST API, CRUD, очередь задач в PostgreSQL, пайплайн и анализаторы in-process |
-| `postgres` | PostgreSQL 16 | Метаданные + JSON-отчёты + внутренняя C4-модель |
+| `api` | Python + FastAPI + Java 21 + Tree-sitter + инструменты анализа | REST API, CRUD, очередь задач в PostgreSQL, пайплайн и анализаторы in-process |
+| `postgres` | PostgreSQL 16 | Метаданные + JSON-отчёты |
 
 > Примечание: `api` выполняет пайплайн и анализаторы **в своём процессе**; клон и артефакты
 > хранятся в локальном volume `/data`; Docker-сокет не используется (см. ADR-0028).
 
-## 5. Компоненты бэкенда (C4: Components, контур `api`)
+## 5. Компоненты бэкенда (контур `api`)
 
 ```mermaid
 flowchart LR
@@ -91,7 +91,7 @@ flowchart LR
         A2 --> A3[RunService]
         A3 --> A4[DatabaseQueueWorker]
         A4 --> P[Pipeline Orchestrator]
-        P --> W2[TechDetector] --> W3[AnalyzerDispatcher] --> W4[ApiExtractor] --> W5[DeploymentExtractor] --> W6[ModelMerger] --> W7[C4ModelBuilder] --> W8[ReportBuilder] --> W9[Persister]
+        P --> W2[TechDetector] --> W3[AnalyzerDispatcher] --> W4[ApiExtractor] --> W5[DeploymentExtractor] --> W8[ReportBuilder] --> W9[Persister]
         A5[ResultController] --> A6[ResultService]
     end
     A4 -->|одна задача| P
@@ -128,13 +128,10 @@ flowchart LR
    а также **S2-линки** handler → `@RequestBody`/return type (см. §5.2).
 5. **API extraction** — извлекает и нормализует API-контракты (см. §6).
 6. **Deployment extraction** — извлекает модель развёртывания (см. §7).
-7. **Merge** — сводит результаты в единую внутреннюю модель архитектуры (граф элементов и связей
-   в терминах C4 + deployment nodes + API + реестр технологий).
+7. **Merge** — сводит результаты анализа в единый JSON-отчёт.
 8. **Report generation** — собирает единый JSON (`technologies`, `api`, `deployment`,
-   `api_flows`, `data_models`, `data_model_links`, `chains`) из артефактов анализа;
-   внутренняя C4-модель генерируется для вкладки C4.
-9. **Persist** — пишет метаданные/отчёт/C4-модель в PostgreSQL
-   (`MERGE` по `element_id`), артефакты и обновляет статус.
+   `api_flows`, `data_models`, `data_model_links`, `chains`) из артефактов анализа.
+9. **Persist** — пишет метаданные и отчёт в PostgreSQL, артефакты и обновляет статус.
 10. **Serve** — API отдаёт JSON-отчёт и данные вкладок; веб рендерит.
 
 ### 5.2. Анализ модели данных (S1–S3)
@@ -210,9 +207,13 @@ flowchart LR
 | Helm-чарты (`Chart.yaml`, `values.yaml`, `templates/`) | параметризованные k8s-ресурсы |
 | ArgoCD (`Application`/`AppProject`) | связка git-репозитория ↔ кластер/namespace, sync policy |
 | GitLab CI (`.gitlab-ci.yml`) | стадии, job'ы, окружения, образы раннеров |
+| CMake (`CMakeLists.txt` с `add_executable`) | исполняемые модули → отдельные сервисы/контейнеры **даже без Docker** |
 
-Результат — `deploymentNodes` (Deployment Node → Container Instance) и `deploymentRelationships`
-в терминах C4/deployment, плюс связи «контейнер → deployment node».
+Дополнительно: CMake-проекты с исполняемым модулем (`add_executable`, в т.ч. через
+`SET(VAR ...)`) дают отдельные контейнеры-сервисы — для монорепо из shell-собранных
+C++-модулей без Docker. Имя сервиса — `project()`/каталог проекта.
+
+Результат — `deployment`-модель (способ развёртывания → сервисы) и связи «контейнер → сервис».
 
 ## 8. Модель данных (PostgreSQL)
 
@@ -225,8 +226,7 @@ analysis_runs(id, project_id, status, stage, progress,
               technologies_count, services_count, api_count,
               commit_sha, config jsonb, error text,
               started_at, finished_at)
-architecture_snapshots(id, project_id, run_id, dsl text, workspace jsonb,
-                       report jsonb, generated_at)  -- dsl/workspace — внутренние для C4
+architecture_snapshots(id, project_id, run_id, report jsonb, generated_at)
 api_specs(id, project_id, run_id, kind, name, spec jsonb)      -- openapi|grpc|graphql|annotations
 tech_registry(id, project_id, run_id, technologies jsonb)      -- языки, фреймворки, библиотеки, версии
 deployment_models(id, project_id, run_id, model jsonb)         -- nodes + relationships
@@ -236,11 +236,9 @@ artifacts(id, run_id, kind, path, content bytea/text)          -- syntax.json, c
 Artifact `syntax` хранит `handlers`, `consumers`, `outbound_calls`, `data_models`,
 `handler_links` (S2), `stats` и `errors`.
 
-- **Граф архитектуры** (elements + relationships) хранится внутри `architecture_snapshots.workspace`
-  (JSONB) и используется для C4; отдельного графового хранилища нет ([ADR-0022](adr/0022-postgres-only.md)).
-- `architecture_snapshots.report` — единый публичный JSON-отчёт (`technologies`, `api`,
-`deployment`, `api_flows`); `dsl`/`workspace` —
-  внутренние данные для C4 и наружу не отдаются.
+- `architecture_snapshots.report` — единый публичный JSON-отчёт
+  (`technologies`, `api`, `deployment`, `api_flows`, `data_models`, `data_model_links`, `chains`);
+  отдельного графового хранилища нет ([ADR-0022](adr/0022-postgres-only.md)).
 
 ## 9. Единый JSON-отчёт
 
@@ -304,32 +302,12 @@ Artifact `syntax` хранит `handlers`, `consumers`, `outbound_calls`, `data_
   **`chains`** — структурированные цепочки (entry + шаги), см. §5.3.
 - Отчёт хранится в `architecture_snapshots.report`; для старых запусков собирается лениво
   и кешируется. API: `GET /api/runs/{id}/report` (и `?download=true`).
-- Внутренняя C4-модель (DSL/workspace) наружу не отдаётся; для вкладки C4 используется
-  минимальный `/c4.model` и SVG `/c4.svg`. Решение — [ADR-0021](adr/0021-json-report.md).
-
-Связи несут **протоколы транспортного и прикладного уровня** (`transport`, `protocol`, `port`):
-они определяются по образу/порту целевого сервиса и попадают в C4-подписи.
-Базовые правила:
-
-| Цель | Прикладной | Транспорт | Порт |
-|------|-----------|-----------|------|
-| `postgres[:tag]` | PostgreSQL | TCP | 5432 |
-| `mongo[:tag]` | MongoDB | TCP | 27017 |
-| `redis` / `valkey` | RESP | TCP | 6379 |
-| `nginx` / `swagger-ui` | HTTP | TCP | 80 |
-| собираемый сервис без образа | HTTP | TCP | из `ports` |
-| C++ include-граф | include (compile-time) | — | — |
+  Решение — [ADR-0021](adr/0021-json-report.md).
 
 ## 10. Визуализация (веб)
 
 Свой вьюер ([ADR-0003](adr/0003-frontend-viewer.md)):
 
-- **C4**: **Graphviz** (`fdp`) — container view в SVG с кластерами систем и внешними
-  зависимостями, плюс переключатель на **Mermaid**. На связях отображаются прикладной
-  протокол и транспорт (`HTTP · TCP:8080`); вкладка скрывается, если на диаграмме
-  остаётся один прямоугольник. Контейнеры дедуплицируются по нормализованному
-  build source (context + Dockerfile), см. ADR-0027. Технология контейнера
-  определяется по base image его Dockerfile, а не по языку всего репозитория.
 - **API-каталог** — единый поиск/фильтры по всем операциям
   (включая syntax handlers для C++/POCO) (OpenAPI/annotations/gRPC/GraphQL),
   панель деталей и deep links без конфликта с hash-роутингом; вкладка скрывается,
@@ -343,10 +321,7 @@ Artifact `syntax` хранит `handlers`, `consumers`, `outbound_calls`, `data_
 - Вкладка **Deployment** скрывается, если нет данных о развёртывании.
 - **Обзор** — компактная плашка (URL + статус), статистика запуска и раскрывающееся
   JSON-дерево отчёта с кнопкой скачивания.
-- Граф архитектуры остаётся в PostgreSQL (C4-снапшот); публичные graph-API удалены.
-- **C4 SVG** — `GET /api/runs/{id}/c4.svg`: DOT из внутренней C4-модели, Graphviz `fdp`,
-  кластеры систем, связанные внешние системы; кешируется и встраивается в UI.
-- Экспорт: JSON-отчёт (`/report?download=true`), API-каталог CSV, реестр технологий, C4 SVG.
+- Экспорт: JSON-отчёт (`/report?download=true`), API-каталог CSV, реестр технологий.
 
 ## 11. Развёртывание (docker-compose)
 
@@ -394,6 +369,4 @@ volumes: { data: {}, pgdata: {} }
 - Модель данных S3 (inline-shape) и цепочки покрывают not-null случаи; межсервисный анализ
   (runtime/APM) вне границ v1.
 - Поддержка монорепо с несколькими deployables и маппинг «код ↔ сервис» требует уточнения.
-- Граф архитектуры хранится в PostgreSQL как C4-снапшот (см. [ADR-0022](adr/0022-postgres-only.md));
-  публичные graph-API и UI-граф удалены.
 - Мультиарендность и GitLab/GitHub OAuth — отложены до v2 ([ADR-0008](adr/0008-auth.md)).
