@@ -7,7 +7,8 @@ from pathlib import Path
 from typing import Any
 
 from tree_sitter import Node
-from tree_sitter_language_pack import get_parser
+
+from archdiscovery.analyzer.syntax.parsers import get_parser
 
 ROUTE_RE = re.compile(r"<Route\b([\s\S]*?)(?:/>|>\s*)", re.MULTILINE)
 ADMIN_ROLE_RE = re.compile(r"withAdminRole\s*\(\s*\{([\s\S]*?)\}\s*\)", re.MULTILINE)

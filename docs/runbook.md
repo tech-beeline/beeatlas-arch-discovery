@@ -134,7 +134,7 @@ docker run --rm -v archdiscovery_data:/data -v "$PWD":/backup alpine \
 | ArchGuard по языку упал | блок `errors` в артефакте `archguard`; Java/Python продолжают работать (TS-парсер 2.3.0 падает на части синтаксиса) |
 | Submodules не склонированы | `git clone --recurse-submodules` требует доступ к URL подмодулей; проверьте `.gitmodules` и токен |
 | JSON-отчёт пустой/404 | проверьте `GET /api/runs/{id}/report`; для старых запусков отчёт собирается лениво, для новых — на этапе analysis; логи `api` |
-| `/handlers` пустой | artifact `syntax` в `/results`; проверьте языки (Java/TS/Python/C++/Go/C#/C), логи `api`, наличие Tree-sitter в образе (`pip show tree-sitter-language-pack`) |
+| `/handlers` пустой | artifact `syntax` в `/results`; проверьте языки (Java/TS/Python/C++/Go/C#/C), блок `errors` (там будет `DownloadError`, если грамматика тянулась из сети — в образе грамматики локальные), логи `api`, `pip show tree-sitter tree-sitter-java` |
 | `/outbound-calls` пустой | P2 ищет HTTP и внешние БД/кэш/очереди по callee/imports; проверьте `outbound_calls` в artifact и лимиты глубины |
 | `chains` пустой в отчёте | проверьте `outbound_calls` в artifact `syntax`; `chains` строится в `build_report`; для старых запусков перезапустите анализ |
 | REST-цепочки слиплись под именем проекта | сервис syntax-handler'ов должен выводиться из `services/<name>/`; проверьте `services/syntax_api.py::_service_from_path` |

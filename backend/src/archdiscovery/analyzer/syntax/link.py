@@ -7,7 +7,8 @@ from pathlib import Path
 from typing import Any
 
 from tree_sitter import Node
-from tree_sitter_language_pack import get_parser
+
+from archdiscovery.analyzer.syntax.parsers import get_parser
 
 _WRAPPERS = {
     "ResponseEntity",

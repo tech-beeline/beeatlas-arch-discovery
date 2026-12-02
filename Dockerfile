@@ -26,6 +26,24 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1
 
+# Corporate CA certificates, same scheme as the other fdm-projects images: CI
+# drops the corporate .crt files into certs/ before the build, the repository
+# itself carries only .gitkeep, so an "empty" certs/ must still build.
+# Placed before the first network call because everything that follows verifies
+# TLS: the internal apt mirror, curl for ArchGuard and pip against the corporate
+# index. Copying the directory (not certs/*) keeps the glob from failing when
+# only .gitkeep is present; the placeholder is removed so the CA store stays clean.
+COPY certs/ /usr/local/share/ca-certificates/
+RUN rm -f /usr/local/share/ca-certificates/.gitkeep \
+    && update-ca-certificates
+
+# Clients that ignore the system trust store (requests/certifi, curl, pip) get
+# pointed at the merged bundle explicitly.
+ENV REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt \
+    SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
+    CURL_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt \
+    PIP_CERT=/etc/ssl/certs/ca-certificates.crt
+
 # Optional internal apt mirror (Debian bookworm uses the deb822 debian.sources).
 RUN if [ -n "$APT_MIRROR" ]; then \
       sed -i "s|http://deb.debian.org/|${APT_MIRROR}|g" \
@@ -53,10 +71,6 @@ RUN set -eux; \
         usermod -l app -g 1000 -d /home/app -s /bin/bash "$u"; \
         mkdir -p /home/app; chown 1000:1000 /home/app; \
     fi
-
-# Corporate CA is injected into certs/ by CI (public repo keeps only .gitkeep).
-COPY certs/ /usr/local/share/ca-certificates/
-RUN update-ca-certificates
 
 # ArchGuard scanner + analysers, verified by SHA256.
 RUN set -e; \
@@ -87,8 +101,13 @@ COPY backend/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN pip install \
       ${PIP_INDEX_URL:+--index-url "$PIP_INDEX_URL"} \
       ${PIP_TRUSTED_HOST:+--trusted-host "$PIP_TRUSTED_HOST"} \
+      --timeout 120 --retries 10 \
       ".[syntax]" \
     && chmod +x /usr/local/bin/docker-entrypoint.sh
+
+# Смоук сборки: все грамматики Tree-sitter должны грузиться без сети.
+RUN python -c "from archdiscovery.analyzer.syntax.parsers import get_parser; \
+    [get_parser(lang) for lang in ('python','java','typescript','tsx','go','csharp','cpp','c')]"
 
 EXPOSE 8080
 

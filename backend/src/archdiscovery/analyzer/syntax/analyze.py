@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterable
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,18 @@ EXCLUDED_DIRS = {
     "fixtures",
 }
 SUPPORTED_LANGUAGES = {"java", "typescript", "python", "cpp", "go", "csharp", "c"}
+
+# В tree-sitter 0.25.x нет атрибута __version__ (он был в старых биндингах),
+# поэтому версию берём из метаданных установленного пакета.
+_TREE_SITTER_VERSION_UNKNOWN = "unknown"
+
+
+def _tree_sitter_version() -> str:
+    """Версия tree-sitter для отчёта; никогда не падает."""
+    try:
+        return version("tree-sitter")
+    except PackageNotFoundError:
+        return getattr(tree_sitter, "__version__", _TREE_SITTER_VERSION_UNKNOWN)
 
 
 def _iter_files(repo_path: Path, languages: set[str]) -> Iterable[Path]:
@@ -96,7 +109,7 @@ def analyze_syntax(
     handler_links = extract_handler_links(handlers, repo_path)
     result = {
         "tool": "tree-sitter",
-        "version": tree_sitter.__version__,
+        "version": _tree_sitter_version(),
         "languages": sorted({item["language"] for item in files}),
         "handlers": handlers,
         "consumers": consumers,
