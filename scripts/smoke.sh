@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-API_URL="${API_URL:-http://localhost:8000}"
+API_URL="${API_URL:-http://localhost:8081}"
 PROJECT_ID="${PROJECT_ID:-}"
 GITLAB_URL="${GITLAB_URL:-}"
 GITLAB_BRANCH="${GITLAB_BRANCH:-main}"

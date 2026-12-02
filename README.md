@@ -30,7 +30,7 @@ GitLab CI) с версиями технологий, единый JSON-отчё�
 ### Проверка после установки
 
 ```bash
-curl -fsS http://localhost:8000/health
+curl -fsS http://localhost:8081/health
 PROJECT_ID=<id> bash scripts/smoke.sh   # или GITLAB_URL=... GITLAB_TOKEN=... bash scripts/smoke.sh
 make smoke
 ```
@@ -147,7 +147,7 @@ cp .env.example .env      # при конфликте портов поменя�
 make up                   # docker compose up -d --build
 ```
 
-- API: http://localhost:8000/health (или `API_PORT` из `.env`)
+- API: http://localhost:8081/health (или `API_PORT` из `.env`)
 - UI: http://localhost:8080 (или `WEB_PORT`)
 
 Остановка:

@@ -5,7 +5,7 @@
 | Сервис | Порт на хосте | Назначение |
 |--------|---------------|------------|
 | `web` | `${WEB_PORT:-8080}` → 8080 | SPA (unprivileged nginx) |
-| `api` | `${API_PORT:-8000}` → 8000 | FastAPI |
+| `api` | `${API_PORT:-8081}` → 8080 | FastAPI |
 | `postgres` | не публикуется | внутренняя сеть compose |
 
 `api` хранит клоны и артефакты в volume `data` и сам выполняет анализаторы.
@@ -14,7 +14,7 @@
 
 | Переменная | По умолчанию | Назначение |
 |------------|--------------|------------|
-| `API_PORT` / `WEB_PORT` | 8000 / 8080 | порты на хосте |
+| `API_PORT` / `WEB_PORT` | 8081 / 8080 | порты на хосте |
 | `POSTGRES_USER/PASSWORD/DB` | archdiscovery | PostgreSQL |
 | `DATABASE_URL` | `postgresql+psycopg://...@postgres:5432/...` | подключение к БД |
 | — | — | очередь однопоточная, задачи выполняются по одной |
@@ -65,9 +65,9 @@ docker compose build --build-arg PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn
 ## 4. Проверки
 
 ```bash
-curl -fsS http://localhost:8000/health
+curl -fsS http://localhost:8081/health
 make smoke                                  # по PROJECT_ID из окружения
-API_URL=http://localhost:8000 GITLAB_URL=https://gitlab.com/group/repo \
+API_URL=http://localhost:8081 GITLAB_URL=https://gitlab.com/group/repo \
   GITLAB_BRANCH=main GITLAB_TOKEN=glpat-... bash scripts/smoke.sh
 ```
 
@@ -149,7 +149,7 @@ docker run --rm -v archdiscovery_data:/data -v "$PWD":/backup alpine \
 ## 10. Удаление проекта
 
 ```bash
-curl -X DELETE http://localhost:8000/api/projects/<id>
+curl -X DELETE http://localhost:8081/api/projects/<id>
 ```
 
 Каскадно удаляются запуски, результаты, API-спеки, deployment-модели и снапшоты.

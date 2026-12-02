@@ -52,7 +52,7 @@ smoke:
   script:
     - docker compose up -d --build
     - sleep 25
-    - API_URL=http://localhost:8000 GITLAB_URL="$SMOKE_GITLAB_URL" GITLAB_BRANCH="${SMOKE_GITLAB_BRANCH:-main}" GITLAB_TOKEN="$SMOKE_GITLAB_TOKEN" bash scripts/smoke.sh
+    - API_URL=http://localhost:8081 GITLAB_URL="$SMOKE_GITLAB_URL" GITLAB_BRANCH="${SMOKE_GITLAB_BRANCH:-main}" GITLAB_TOKEN="$SMOKE_GITLAB_TOKEN" bash scripts/smoke.sh
   rules:
     - if: $SMOKE_GITLAB_URL
       when: manual

@@ -35,12 +35,12 @@ services:
     volumes:
       - data:/data
     ports:
-      - "${API_PORT:-8000}:8000"
+      - "${API_PORT:-8081}:8080"
     depends_on:
       postgres:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health', timeout=3).status == 200 else 1)"]
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8080/health', timeout=3).status == 200 else 1)"]
       interval: 10s
       timeout: 5s
       retries: 10

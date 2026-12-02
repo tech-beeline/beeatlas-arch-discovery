@@ -37,6 +37,23 @@ RUN if [ -n "$APT_MIRROR" ]; then \
         git ca-certificates curl doxygen default-jre-headless \
     && rm -rf /var/lib/apt/lists/*
 
+# Non-root runtime user. UID/GID 1000 must match the k8s securityContext.
+# Idempotent: some base images already ship a user/group with ID 1000.
+RUN set -eux; \
+    g="$(getent group 1000 | cut -d: -f1 || true)"; \
+    if [ -z "$g" ]; then \
+        groupadd --gid 1000 app; \
+    elif [ "$g" != app ]; then \
+        groupmod -n app "$g"; \
+    fi; \
+    u="$(getent passwd 1000 | cut -d: -f1 || true)"; \
+    if [ -z "$u" ]; then \
+        useradd --uid 1000 --gid 1000 --home-dir /home/app --create-home --shell /bin/bash app; \
+    elif [ "$u" != app ]; then \
+        usermod -l app -g 1000 -d /home/app -s /bin/bash "$u"; \
+        mkdir -p /home/app; chown 1000:1000 /home/app; \
+    fi
+
 # Corporate CA is injected into certs/ by CI (public repo keeps only .gitkeep).
 COPY certs/ /usr/local/share/ca-certificates/
 RUN update-ca-certificates
@@ -73,7 +90,7 @@ RUN pip install \
       ".[syntax]" \
     && chmod +x /usr/local/bin/docker-entrypoint.sh
 
-EXPOSE 8000
+EXPOSE 8080
 
 ENTRYPOINT ["docker-entrypoint.sh"]
-CMD ["uvicorn", "archdiscovery.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "archdiscovery.api.main:app", "--host", "0.0.0.0", "--port", "8080"]

@@ -331,13 +331,13 @@ Artifact `syntax` хранит `handlers`, `consumers`, `outbound_calls`, `data_
 # фрагмент docker-compose.yml (полная версия — в корне репозитория)
 services:
   postgres:  { image: postgres:16, volumes: [pgdata:/var/lib/postgresql/data] }
-  api:       { build: { context: ./backend,  dockerfile: Dockerfile.api },
-               ports: ["${API_PORT:-8000}:8000"], volumes: [data:/data] }
+  api:       { build: { context: .,       dockerfile: Dockerfile },
+               ports: ["${API_PORT:-8081}:8080"], volumes: [data:/data] }
   web:       { build: ./web, ports: ["${WEB_PORT:-8080}:8080"] }
 volumes: { data: {}, pgdata: {} }
 ```
 
-Запуск: `docker compose up -d` → `web` на `:8080`, `api` на `:8000`.
+Запуск: `docker compose up -d` → `web` на `:8080`, `api` на `:8081`.
 
 ## 12. Нефункциональные требования и границы
 
