@@ -1,11 +1,12 @@
 """Клонирование публичных и приватных репозиториев GitHub/GitLab."""
 
+import base64
 import os
 import re
 import shutil
 import subprocess
 from pathlib import Path
-from urllib.parse import quote, urlsplit, urlunsplit
+from urllib.parse import quote, urlsplit
 
 from archdiscovery.vcs.provider import auth_username, detect_provider
 
@@ -14,19 +15,54 @@ class CloneError(RuntimeError):
     pass
 
 
-def auth_url(url: str, token: str | None, provider: str | None = None) -> str:
-    """Подставляет access token в HTTPS-URL (Basic auth)."""
+# git/libcurl так сообщают, что репозиторий требует авторизации.
+_AUTH_ERROR_MARKERS = (
+    "could not read username",
+    "terminal prompts disabled",
+    "authentication failed",
+    "http basic: access denied",
+    "invalid username or password",
+)
+
+
+def _with_auth_hint(message: str, token: str | None) -> str:
+    """Подсказывает, где задать токен, если клон упёрся в авторизацию."""
+    if token:
+        return message
+    lowered = message.lower()
+    if not any(marker in lowered for marker in _AUTH_ERROR_MARKERS):
+        return message
+    return (
+        f"{message}\n"
+        "Подсказка: репозиторий требует авторизации — укажите токен проекта "
+        "или задайте GITLAB_URL/GITLAB_TOKEN для этого GitLab-сервера."
+    )
+
+
+def git_config_env(url: str, token: str | None, provider: str | None = None) -> dict[str, str]:
+    """Git-конфиг с Authorization-заголовком через окружение.
+
+    Токен не попадает в аргументы `git` (виден в `ps`) и в URL; заголовок
+    ограничен схемой и хостом репозитория. Значение читается git из
+    GIT_CONFIG_* (git >= 2.31), поэтому токен виден только в окружении процесса.
+    """
     if not token:
-        return url
+        return {}
     parts = urlsplit(url)
     if parts.scheme not in {"http", "https"}:
-        return url
+        return {}
     provider = provider or detect_provider(url)
-    username = auth_username(provider)
-    netloc = f"{username}:{quote(token, safe='')}@{parts.hostname}"
+    credentials = base64.b64encode(f"{auth_username(provider)}:{token}".encode()).decode("ascii")
+    base = f"{parts.scheme}://{parts.hostname or ''}"
     if parts.port:
-        netloc = f"{netloc}:{parts.port}"
-    return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+        base = f"{base}:{parts.port}"
+    base = f"{base}/"
+    index = int(os.environ.get("GIT_CONFIG_COUNT", "0"))
+    return {
+        "GIT_CONFIG_COUNT": str(index + 1),
+        f"GIT_CONFIG_KEY_{index}": f"http.{base}.extraheader",
+        f"GIT_CONFIG_VALUE_{index}": f"Authorization: Basic {credentials}",
+    }
 
 
 def _redact(text: str, token: str | None) -> str:
@@ -35,8 +71,12 @@ def _redact(text: str, token: str | None) -> str:
     return text.replace(token, "***").replace(quote(token, safe=""), "***")
 
 
-def _run(arguments: list[str], timeout: int) -> subprocess.CompletedProcess:
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+def _run(
+    arguments: list[str],
+    timeout: int,
+    extra_env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess:
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", **(extra_env or {})}
     return subprocess.run(arguments, capture_output=True, text=True, timeout=timeout, env=env)
 
 
@@ -49,8 +89,9 @@ def detect_default_branch(
     provider = detect_provider(url)
     try:
         proc = _run(
-            ["git", "ls-remote", "--symref", auth_url(url, token, provider), "HEAD"],
+            ["git", "ls-remote", "--symref", url, "HEAD"],
             timeout,
+            extra_env=git_config_env(url, token, provider),
         )
     except (OSError, subprocess.TimeoutExpired):
         return "main"
@@ -86,17 +127,17 @@ def _clone(
         "--shallow-submodules",
         "--branch",
         branch,
-        auth_url(url, token),
+        url,
         str(dest),
     ]
     try:
-        proc = _run(command, timeout)
+        proc = _run(command, timeout, extra_env=git_config_env(url, token))
     except subprocess.TimeoutExpired as exc:
         raise CloneError(f"clone timed out after {timeout}s") from exc
 
     if proc.returncode != 0:
         message = (proc.stderr or proc.stdout or "git clone failed").strip()
-        raise CloneError(_redact(message, token))
+        raise CloneError(_redact(_with_auth_hint(message, token), token))
 
 
 def clone_repository(

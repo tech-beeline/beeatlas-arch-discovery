@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 
 from archdiscovery import __version__
 from archdiscovery.api.routes import (
+    analyze,
     frontend,
     handlers,
     health,
@@ -48,6 +49,7 @@ app.add_middleware(
 app.include_router(health.router)
 app.include_router(projects.router)
 app.include_router(runs.router)
+app.include_router(analyze.router)
 app.include_router(results.router)
 app.include_router(report.router)
 app.include_router(handlers.router)

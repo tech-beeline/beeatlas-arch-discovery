@@ -31,6 +31,7 @@ from archdiscovery.pipeline.openapi_extract import extract_openapi_specs
 from archdiscovery.pipeline.report import build_report
 from archdiscovery.pipeline.tech_detect import detect_technologies
 from archdiscovery.vcs.clone import clone_repository, detect_default_branch
+from archdiscovery.vcs.provider import resolve_token
 
 CloneFn = Callable[[str, str, str | None, Path], str]
 DispatchFn = Callable[[Path, Path], dict]
@@ -101,6 +102,16 @@ def _decrypt_token(project: Project) -> str | None:
     return TokenCipher(settings.token_encryption_key).decrypt(project.token_encrypted)
 
 
+def _clone_token(project: Project) -> str | None:
+    """Токен проекта, а если его нет — GITLAB_TOKEN для сервера из GITLAB_URL."""
+    return resolve_token(
+        project.repo_url,
+        _decrypt_token(project),
+        gitlab_url=settings.gitlab_url,
+        gitlab_token=settings.gitlab_token,
+    )
+
+
 def execute_run(
     session: Session,
     run_id,
@@ -141,7 +152,7 @@ def execute_run(
     warnings: list[str] = []
 
     try:
-        token = _decrypt_token(project)
+        token = _clone_token(project)
         branch = project.default_branch or detect_default_branch(project.repo_url, token)
         if project.default_branch is None:
             project.default_branch = branch

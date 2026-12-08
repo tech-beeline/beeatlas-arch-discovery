@@ -4,6 +4,25 @@
 
 ### Added
 
+- **POCO: маршруты по Swagger `operationId`** — `addRoute("operationId", ...)`
+  + `paths` из `*swagger*.json`, старт BFS в `handleRequestImpl` класса-хендлера
+  (включая generic `GetJsonString*Handler` через лямбду). Дополнительно:
+  типы `std::shared_ptr<Service>` / `Array::Ptr`, SQL через Poco::Data
+  `session << ...` (только для `Session`/`Statement`) и POCO HTTP по типу
+  `HTTPClientSession` (не по имени `sendRequest`). Старые детекторы
+  `dispatch`/factory сохранены. На `dashboard-service` — 41 handler, 85 flow,
+  39 chains вместо 0.
+- **Единый API запуска анализа** — `POST /api/analyze`: на входе только
+  `repo_url` и токен. API проверяет, есть ли проект для URL (регистр,
+  хвостовой `/` и суффикс `.git` не важны), создаёт его при отсутствии
+  (имя — последний сегмент URL) и сразу ставит анализ в очередь; ответ
+  содержит проект, запуск (`202`, `status=queued`) и флаг `created`.
+  Для существующего проекта переданный токен обновляет хранившийся
+  (ротация/отзыв). Прежний двухшаговый сценарий
+  (`POST /api/projects` → `POST /api/projects/{id}/runs`) сохранён.
+  Сопоставление проекта по URL вынесено в `services/projects.py`
+  и переиспользуется `POST /api/runs/by-url`. ADR-0032.
+
 - **AMQP-CPP (C++)**: `channel->publish`/`channel->consume` классифицируются как
   `rabbitmq`, если файл использует `AMQP::`/`amqpcpp` (в т.ч. через транзитивный
   `#include`); цепочка `hl_mai_lab_06 /order` теперь показывает RabbitMQ.
@@ -36,6 +55,16 @@
 
 ### Changed
 
+- **Секреты не попадают в логи и аргументы процессов**: строка подключения к БД
+  хранится как `SecretStr`; Alembic получает URL напрямую из настроек, без
+  `set_main_option`/ConfigParser-интерполяции `%` (раньше пароль с `%` печатался
+  в лог целиком). Токен GitLab передаётся `git` через `GIT_CONFIG_*`/
+  `http.extraheader` в окружении, а не в URL/argv (`ps`).
+- **Токен GitLab по умолчанию**: `GITLAB_TOKEN` применяется к клонированию
+  репозиториев на сервере из `GITLAB_URL`, если у проекта не задан собственный токен
+  (токен проекта приоритетнее). `docker-compose` пробрасывает `GITLAB_URL`/`GITLAB_TOKEN`
+  в `api`; ошибка клона `could not read Username ... terminal prompts disabled` теперь
+  содержит подсказку про эти переменные. `vcs/provider.py::resolve_token`.
 - **Корпоративный CA в образе `api`** (корневой `Dockerfile`): сертификаты из `certs/`
   (их кладёт CI) устанавливаются в системный store до первого сетевого вызова — apt,
   curl за ArchGuard, pip — и пробрасываются в `REQUESTS_CA_BUNDLE`, `SSL_CERT_FILE`,

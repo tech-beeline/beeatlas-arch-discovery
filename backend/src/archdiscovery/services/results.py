@@ -1,4 +1,4 @@
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from archdiscovery.db.models import (
@@ -10,6 +10,7 @@ from archdiscovery.db.models import (
     TechRegistry,
 )
 from archdiscovery.services.errors import NotFoundError
+from archdiscovery.services.projects import find_project_by_url
 from archdiscovery.services.syntax_api import load_syntax_handlers, syntax_specs
 
 
@@ -46,26 +47,11 @@ def get_run_results(session: Session, run_id) -> dict:
     }
 
 
-def _url_variants(url: str) -> list[str]:
-    value = url.strip().rstrip("/")
-    variants = {value.lower()}
-    if value.lower().endswith(".git"):
-        variants.add(value[:-4].lower())
-    else:
-        variants.add(f"{value}.git".lower())
-    return list(variants)
-
-
 def resolve_results_by_url(session: Session, url: str) -> dict:
     """Проект по URL + последний запуск + единый JSON-отчёт."""
     from archdiscovery.services.report import get_run_report
 
-    variants = _url_variants(url)
-    project = session.scalars(
-        select(Project)
-        .where(func.lower(func.rtrim(Project.repo_url, "/")).in_(variants))
-        .order_by(Project.created_at)
-    ).first()
+    project = find_project_by_url(session, url)
     if project is None:
         raise NotFoundError(f"project with url {url} not found")
 

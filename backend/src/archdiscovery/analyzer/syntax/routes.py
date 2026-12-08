@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 from typing import Any
@@ -243,6 +244,19 @@ def build_handlers(files: list[dict[str, Any]], repo_path: Path) -> list[dict[st
             handlers.extend(csharp_routes(file_entry))
     handlers.extend(userver_routes(files, repo_path))
     handlers.extend(poco_factory_routes(files, repo_path))
+    handlers.extend(poco_swagger_routes(files, repo_path))
+    unique: dict[tuple[Any, ...], dict[str, Any]] = {}
+    for item in handlers:
+        handler = item["handler"]
+        key = (
+            item["method"],
+            item["path"],
+            handler.get("file"),
+            handler.get("symbol"),
+            handler.get("class"),
+        )
+        unique.setdefault(key, item)
+    handlers = list(unique.values())
     handlers.sort(key=lambda item: (item["handler"]["file"], item["handler"]["line"], item["path"]))
     return handlers
 
@@ -495,6 +509,24 @@ def cpp_routes(file_entry: dict[str, Any], repo_path: Path) -> list[dict[str, An
     return list(unique.values())
 
 
+def _best_class_file(candidates: list[str], source_file: str) -> str:
+    """Файл класса, ближайший по каталогам к файлу, где он используется."""
+    source_parts = source_file.split("/")[:-1]
+    best = candidates[0]
+    best_score = -1
+    for candidate in candidates:
+        candidate_parts = candidate.split("/")[:-1]
+        score = 0
+        for left, right in zip(source_parts, candidate_parts, strict=False):
+            if left != right:
+                break
+            score += 1
+        if score > best_score:
+            best_score = score
+            best = candidate
+    return best
+
+
 def poco_factory_routes(files: list[dict[str, Any]], repo_path: Path) -> list[dict[str, Any]]:
     """POCO HTTPRequestHandlerFactory: createRequestHandler → handlers по URI."""
     class_files: dict[str, list[str]] = {}
@@ -503,22 +535,6 @@ def poco_factory_routes(files: list[dict[str, Any]], repo_path: Path) -> list[di
             continue
         for class_name in file_entry["classes"]:
             class_files.setdefault(class_name, []).append(file_entry["file"])
-
-    def _best_file(candidates: list[str], factory_file: str) -> str:
-        factory_parts = factory_file.split("/")[:-1]
-        best = candidates[0]
-        best_score = -1
-        for candidate in candidates:
-            candidate_parts = candidate.split("/")[:-1]
-            score = 0
-            for left, right in zip(factory_parts, candidate_parts, strict=False):
-                if left != right:
-                    break
-                score += 1
-            if score > best_score:
-                best_score = score
-                best = candidate
-        return best
 
     routes: list[dict[str, Any]] = []
     for file_entry in files:
@@ -538,12 +554,12 @@ def poco_factory_routes(files: list[dict[str, Any]], repo_path: Path) -> list[di
         )
         if match is None:
             continue
-        parts = re.split(r"return\s+new\s+([A-Za-z_]\w*)", match.group(1))
+        parts = re.split(r"return\s+new\s+([A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)", match.group(1))
         for index in range(1, len(parts), 2):
             condition_text = parts[index - 1]
-            handler_class = parts[index]
+            handler_class = parts[index].rsplit("::", 1)[-1]
             handler_file = (
-                _best_file(class_files[handler_class], file_entry["file"])
+                _best_class_file(class_files[handler_class], file_entry["file"])
                 if handler_class in class_files
                 else file_entry["file"]
             )
@@ -575,6 +591,204 @@ def poco_factory_routes(files: list[dict[str, Any]], repo_path: Path) -> list[di
     unique: dict[tuple, dict[str, Any]] = {}
     for route in routes:
         key = (route["method"], route["path"], route["handler"]["symbol"], route["handler"]["file"])
+        unique.setdefault(key, route)
+    return list(unique.values())
+
+
+HTTP_METHODS = {"get", "post", "put", "delete", "patch", "head", "options"}
+_SWAGGER_SKIP_DIRS = {".git", "node_modules", "vendor", "build", "dist"}
+
+
+def _matching_paren(text: str, open_index: int) -> int | None:
+    """Индекс закрывающей скобки для '(' с учётом строковых литералов."""
+    if open_index >= len(text) or text[open_index] != "(":
+        return None
+    depth = 0
+    quote = ""
+    index = open_index
+    while index < len(text):
+        char = text[index]
+        if quote:
+            if char == "\\":
+                index += 2
+                continue
+            if char == quote:
+                quote = ""
+        elif char in {'"', "'"}:
+            quote = char
+        elif char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return index
+        index += 1
+    return None
+
+
+def _swagger_operations(repo_path: Path) -> dict[str, tuple[str, str]]:
+    """operationId → (HTTP-метод, путь) из swagger-файлов репозитория."""
+    candidates: list[tuple[int, str, Path]] = []
+    for path in repo_path.rglob("*swagger*.json"):
+        try:
+            if not path.is_file() or path.stat().st_size > 5_000_000:
+                continue
+        except OSError:
+            continue
+        if any(part in _SWAGGER_SKIP_DIRS for part in path.relative_to(repo_path).parts):
+            continue
+        priority = 0 if "resources/swagger" in str(path).replace("\\", "/") else 1
+        candidates.append((priority, str(path), path))
+
+    operations: dict[str, tuple[str, str]] = {}
+    for _, _, path in sorted(candidates):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        paths = data.get("paths")
+        if not isinstance(paths, dict):
+            continue
+        for route_path, path_item in paths.items():
+            if not isinstance(path_item, dict):
+                continue
+            for method, operation in path_item.items():
+                if method.lower() not in HTTP_METHODS or not isinstance(operation, dict):
+                    continue
+                operation_id = operation.get("operationId")
+                if isinstance(operation_id, str) and operation_id:
+                    operations.setdefault(operation_id, (method.upper(), str(route_path)))
+    return operations
+
+
+def poco_swagger_routes(files: list[dict[str, Any]], repo_path: Path) -> list[dict[str, Any]]:
+    """POCO-роутер, регистрирующий маршруты по operationId из Swagger.
+
+    Поддерживает паттерн:
+
+        router->addRoute("get_items", [](auto &req, auto &matches) {
+            return new dashboards::handlers::GetItemsHandler(service);
+        });
+
+    Путь/метод берутся из swagger по operationId; старт BFS — handleRequestImpl
+    класса-хендлера. Старая логика (dispatch/segments, factory/hasSubstr)
+    остаётся в cpp_routes/poco_factory_routes.
+    """
+    operations = _swagger_operations(repo_path)
+    if not operations:
+        return []
+
+    class_files: dict[str, list[str]] = {}
+    methods_by_class: dict[tuple[str | None, str], list[tuple[str, dict[str, Any]]]] = {}
+    for file_entry in files:
+        if file_entry["language"] != "cpp":
+            continue
+        for class_name in file_entry["classes"]:
+            class_files.setdefault(class_name, []).append(file_entry["file"])
+        for method in file_entry["methods"]:
+            methods_by_class.setdefault((method.get("class"), method["name"]), []).append(
+                (file_entry["file"], method)
+            )
+
+    routes: list[dict[str, Any]] = []
+    for file_entry in files:
+        if file_entry["language"] != "cpp":
+            continue
+        path = repo_path / file_entry["file"]
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if "addRoute" not in text:
+            continue
+        for match in re.finditer(r"\baddRoute\s*\(", text):
+            open_index = text.find("(", match.start())
+            if open_index < 0:
+                continue
+            end_index = _matching_paren(text, open_index)
+            if end_index is None:
+                continue
+            arguments = text[open_index + 1 : end_index]
+            operation_match = re.match(r'\s*"([^"]+)"\s*,', arguments)
+            if operation_match is None:
+                continue
+            operation_id = operation_match.group(1)
+            operation = operations.get(operation_id)
+            if operation is None:
+                continue
+            handler_match = re.search(
+                r"return\s+new\s+([A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)\s*\(", arguments
+            )
+            if handler_match is None:
+                continue
+            handler_class = handler_match.group(1).rsplit("::", 1)[-1]
+            candidates = class_files.get(handler_class)
+            if not candidates:
+                continue
+            handler_file = _best_class_file(candidates, file_entry["file"])
+            handler_method = None
+            for method_name in ("handleRequestImpl", "handleRequest"):
+                variants = methods_by_class.get((handler_class, method_name), [])
+                handler_method = next(
+                    (method for file_name, method in variants if file_name == handler_file),
+                    None,
+                )
+                if handler_method is not None:
+                    break
+            if handler_method is None:
+                for method_name in ("handleRequestImpl", "handleRequest"):
+                    variants = methods_by_class.get((handler_class, method_name), [])
+                    if variants:
+                        handler_file, handler_method = variants[0]
+                        break
+            if handler_method is None:
+                continue
+
+            http_method, route_path = operation
+            line = text[: match.start()].count("\n") + 1
+            route: dict[str, Any] = {
+                "method": http_method,
+                "path": route_path,
+                "handler": {
+                    "file": handler_file,
+                    "line": handler_method["line"],
+                    "symbol": handler_method["name"],
+                    "class": handler_class,
+                    "language": "cpp",
+                    "framework": "POCO+Swagger",
+                },
+                "source": {"file": file_entry["file"], "line": line},
+                "framework": "POCO+Swagger",
+                "confidence": 0.9,
+            }
+            # Generic POCO-хендлеры получают лямбду; если она напрямую зовёт
+            # репозиторий/сервис, начинаем BFS с этой функции.
+            if "JsonString" in handler_class:
+                for dependency in re.findall(
+                    r"\b(?:dashboards::)?(?:repositories|services)::\s*([A-Za-z_]\w*)\s*\(",
+                    arguments,
+                ):
+                    variants = methods_by_class.get((None, dependency), [])
+                    if variants:
+                        route["start"] = {
+                            "file": variants[0][0],
+                            "symbol": dependency,
+                            "class": None,
+                        }
+                        break
+            routes.append(route)
+
+    unique: dict[tuple[Any, ...], dict[str, Any]] = {}
+    for route in routes:
+        key = (
+            route["method"],
+            route["path"],
+            route["handler"]["file"],
+            route["handler"]["symbol"],
+            route["handler"]["class"],
+        )
         unique.setdefault(key, route)
     return list(unique.values())
 

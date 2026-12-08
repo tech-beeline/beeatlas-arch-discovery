@@ -32,6 +32,10 @@ services:
       DATA_DIR: ${DATA_DIR:-/data}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:-dev-insecure-change-me}
+      # Токен по умолчанию для репозиториев на сервере GITLAB_URL
+      # (переопределяется токеном проекта).
+      GITLAB_URL: ${GITLAB_URL:-}
+      GITLAB_TOKEN: ${GITLAB_TOKEN:-}
     volumes:
       - data:/data
     ports:

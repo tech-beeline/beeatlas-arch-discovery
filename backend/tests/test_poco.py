@@ -109,3 +109,25 @@ def test_poco_amqp_publish_detected(tmp_path: Path) -> None:
     result = analyze_syntax(tmp_path, tmp_path / "syntax.json")
     kinds = {item["output"]["kind"] for item in result["outbound_calls"]}
     assert "rabbitmq" in kinds
+
+
+def test_poco_factory_routes_support_qualified_new(tmp_path: Path) -> None:
+    (tmp_path / "factory.h").write_text(
+        "#include <Poco/Net/HTTPRequestHandlerFactory.h>\n"
+        "class UserHandler : public Poco::Net::HTTPRequestHandler {\n"
+        "public:\n"
+        "  void handleRequest(Poco::Net::HTTPServerRequest&, Poco::Net::HTTPServerResponse&) {}\n"
+        "};\n"
+        "class HTTPRequestFactory : public Poco::Net::HTTPRequestHandlerFactory {\n"
+        "public:\n"
+        "  Poco::Net::HTTPRequestHandler* createRequestHandler(\n"
+        "      const Poco::Net::HTTPServerRequest& request) {\n"
+        '    if (hasSubstr(request.getURI(), "/user")) return new handlers::UserHandler();\n'
+        "    return 0;\n"
+        "  }\n"
+        "};\n",
+        encoding="utf-8",
+    )
+    result = analyze_syntax(tmp_path, tmp_path / "syntax.json")
+    routes = {(item["path"], item["handler"]["class"]) for item in result["handlers"]}
+    assert ("/user", "UserHandler") in routes

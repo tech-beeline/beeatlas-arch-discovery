@@ -8,6 +8,7 @@ from archdiscovery.config import settings
 from archdiscovery.crypto import TokenCipher
 from archdiscovery.db.session import get_session
 from archdiscovery.queue.worker import notify_queue
+from archdiscovery.services.analyze import AnalyzeService
 from archdiscovery.services.projects import ProjectService
 from archdiscovery.services.runs import RunService
 
@@ -37,3 +38,11 @@ def get_run_service(
     publisher: Callable[[uuid.UUID], None] = Depends(get_publisher),
 ) -> RunService:
     return RunService(session, publisher)
+
+
+def get_analyze_service(
+    session: Session = Depends(get_session),
+    cipher: TokenCipher = Depends(get_cipher),
+    publisher: Callable[[uuid.UUID], None] = Depends(get_publisher),
+) -> AnalyzeService:
+    return AnalyzeService(session, cipher, publisher)

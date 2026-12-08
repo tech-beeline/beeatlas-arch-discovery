@@ -211,6 +211,7 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) { ... }
 | Flask | `@app.route(..., methods=[...])` | 0.80 |
 | C++ POCO (`dispatch`) | класс `HTTPRequestHandler`, `dispatch`, `method` + `segments` | 0.80 |
 | C++ POCO (factory) | `HTTPRequestHandlerFactory::createRequestHandler` + `hasSubstr(request.getURI(), "/path")` → `handleRequest` | 0.60 |
+| C++ POCO + Swagger (`addRoute`) | `router->addRoute("operationId", ...)`; путь/метод — из `*swagger*.json` по `operationId`; handler — `new ...Handler`, старт — `handleRequestImpl` | 0.90 |
 | C++ userver | класс `HttpHandler(Base/JsonBase)` + `HandleRequestThrow`/`HandleRequest`; path из `kName` | 0.70 |
 | C++ boost::asio / boost::beast | функция `handle_request(http::request/response)` | 0.60 |
 | Go (gin/echo/chi) | `r.GET("/path", handler)` — AST re-parse, извлечение метода/пути/имени handler | 0.60 |
@@ -334,6 +335,11 @@ class == handler.class (если задан)
 Дополнительно: Feign-класс (`@FeignClient`/`@HttpClient`) и URL-литерал делают вызов
 HTTP. `kind = "http"`.
 
+**POCO HTTP — только по типу.** Для `sendRequest`/`receiveResponse`/`createClientSession`
+недостаточно имени метода: HTTP ставится, если receiver имеет тип
+`HTTPClientSession`/`HTTPSClientSession`, либо callee содержит `HTTPSessionFactory`.
+Так `LocalThing::sendRequest` и доменные методы с похожими именами не дают ложный HTTP.
+
 ### 7.2. Внешние системы (`EXTERNAL_PATTERNS`)
 
 Маркеры — это **эталонные шаблоны драйверов/библиотек**, а не голые названия
@@ -367,6 +373,13 @@ HTTP. `kind = "http"`.
 
 HTTP-маркеры коротких библиотек (`got`, `ky`, `fetch`, …) ищутся по **границе слова**,
 поэтому `got` не совпадает с `mon*got*emplate`.
+
+**POCO Data SQL.** `session << R"(SELECT ...)"` — это `binary_expression`, а не
+`call_expression`. Такой оператор индексируется отдельно как
+`Session.operator<<` и классифицируется как `postgresql`/`database` только если
+receiver имеет тип `Session`/`Statement`/`SessionPool` (либо файл использует
+`Poco/Data`, а receiver — `session`/`stmt`/`statement`). Строка SQL попадает в
+`targets` и используется как идентификация шага цепочки.
 
 ### 7.3. Generic-методы (`GENERIC_EXTERNAL_METHODS`)
 
@@ -637,7 +650,8 @@ GET /orders/{}
 - `api_flows` — кандидаты, а не подтверждённые операции;
 - `database` может означать любой SQL-репозиторий;
 - возможны ложные срабатывания на похожих именах (эвристики);
-- C++ — только POCO `dispatch`; Go/C#-консьюмеры и Kotlin не покрыты;
+- C++ — POCO `dispatch`, `HTTPRequestHandlerFactory` и Swagger-`addRoute`;
+  Go/C#-консьюмеры и Kotlin не покрыты;
 - нет runtime-трафика, DI-прокси и reflection;
 - привязка модели данных к шагам цепочки — эвристика (имя/таблица), не вывод типов;
 - **связанные** модели (в отчёте) зависят от полноты S1/S2-линков: модель без линка

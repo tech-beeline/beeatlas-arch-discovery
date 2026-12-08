@@ -7,6 +7,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from archdiscovery.config import settings
+from archdiscovery.crypto import TokenCipher
 from archdiscovery.db.models import (
     AnalysisRun,
     ApiSpec,
@@ -298,3 +300,74 @@ def test_pipeline_detects_default_branch(tmp_path: Path, session: Session, monke
     assert calls == ["master"]
     session.refresh(project)
     assert project.default_branch == "master"
+
+
+def test_execute_run_uses_gitlab_token_for_matching_server(
+    tmp_path: Path, session: Session, monkeypatch
+) -> None:
+    monkeypatch.setattr(settings, "gitlab_url", "https://gitlab.example.com")
+    monkeypatch.setattr(settings, "gitlab_token", "env-token")
+    repo = make_repo(tmp_path)
+    run = make_run(session)
+    captured: dict[str, str | None] = {}
+
+    def fake_clone(url: str, branch: str, token: str | None, dest: Path) -> str:
+        captured["token"] = token
+        shutil.copytree(repo, dest)
+        return "abc123"
+
+    def fake_dispatch(repo_path: Path, artifacts_dir: Path) -> dict:
+        return {"language": "C++", "stats": {"files": 1}, "dependencies": []}
+
+    result = execute_run(
+        session,
+        run.id,
+        data_dir=tmp_path / "data",
+        clone=fake_clone,
+        dispatch=fake_dispatch,
+    )
+
+    assert result is not None
+    assert result.status == RunStatus.done
+    assert captured["token"] == "env-token"
+
+
+def test_execute_run_prefers_project_token_over_env(
+    tmp_path: Path, session: Session, monkeypatch
+) -> None:
+    monkeypatch.setattr(settings, "gitlab_url", "https://gitlab.example.com")
+    monkeypatch.setattr(settings, "gitlab_token", "env-token")
+    repo = make_repo(tmp_path)
+    project = Project(
+        name="demo",
+        repo_url="https://gitlab.example.com/group/demo",
+        provider="gitlab",
+        default_branch="main",
+        token_encrypted=TokenCipher(settings.token_encryption_key).encrypt("project-token"),
+    )
+    session.add(project)
+    session.commit()
+    session.refresh(project)
+    run = AnalysisRun(project_id=project.id)
+    session.add(run)
+    session.commit()
+    session.refresh(run)
+    captured: dict[str, str | None] = {}
+
+    def fake_clone(url: str, branch: str, token: str | None, dest: Path) -> str:
+        captured["token"] = token
+        shutil.copytree(repo, dest)
+        return "abc123"
+
+    def fake_dispatch(repo_path: Path, artifacts_dir: Path) -> dict:
+        return {"language": "C++", "stats": {"files": 1}, "dependencies": []}
+
+    execute_run(
+        session,
+        run.id,
+        data_dir=tmp_path / "data",
+        clone=fake_clone,
+        dispatch=fake_dispatch,
+    )
+
+    assert captured["token"] == "project-token"

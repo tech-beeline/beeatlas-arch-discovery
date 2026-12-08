@@ -12,10 +12,12 @@ def _connect_args(url: str) -> dict:
     return {}
 
 
+_database_url = settings.database_url.get_secret_value()
+
 engine = create_engine(
-    settings.database_url,
+    _database_url,
     pool_pre_ping=True,
-    connect_args=_connect_args(settings.database_url),
+    connect_args=_connect_args(_database_url),
 )
 SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False)
 

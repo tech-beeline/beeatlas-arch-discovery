@@ -91,6 +91,7 @@ sequence diagram**. Вкладка скрывается, если цепочек
 | Метод | Путь | Назначение |
 |-------|------|------------|
 | GET | `/health` | health-check |
+| POST | `/api/analyze` | единый сценарий: `repo_url` + токен → проект по URL (создаётся при отсутствии) + сразу запуск анализа (`202`) |
 | POST | `/api/projects` | создать проект (`repo_url` GitHub/GitLab, ветка опционально, токен опционально) |
 | GET | `/api/projects?search=&provider=&sort=&order=&page=&per_page=` | проекты: пагинация, фильтры, `last_scan_at` |
 | GET | `/api/projects/{id}` | проект |
@@ -108,6 +109,20 @@ sequence diagram**. Вкладка скрывается, если цепочек
 
 Публичные репозитории GitHub/GitLab клонируются без токена; ветка необязательна —
 если не указана, сервис определяет её по умолчанию (`main`, `master`, …) и запоминает в проекте.
+
+**Единый запуск анализа** — один вызов для внешних систем (CI, роботы, интеграции):
+достаточно URL репозитория и токена. API сам найдёт проект по URL (регистр, хвостовой
+`/` и суффикс `.git` не важны), создаст его при отсутствии — с именем из URL — и сразу
+поставит анализ в очередь. Если проект уже существует, переданный токен обновляет
+хранившийся (ротация/отзыв), а анализ запускается с настройками по умолчанию:
+
+```bash
+curl -X POST http://localhost:8081/api/analyze \
+  -H 'Content-Type: application/json' \
+  -d '{"repo_url": "https://gitlab.example.com/group/demo", "token": "glpat-..."}'
+# 202: {"project": {...}, "run": {"id": "...", "status": "queued", ...}, "created": true}
+# статус: GET /api/runs/{run.id} → done → отчёт: GET /api/runs/{run.id}/report
+```
 
 Формат отчёта:
 
@@ -174,6 +189,25 @@ make typecheck   # mypy
 | `postgres` | PostgreSQL 16 — метаданные и артефакты |
 
 `api` хранит клон и артефакты в локальном volume `data` (`/data`).
+
+### Токен для приватных GitLab-репозиториев
+
+Порядок выбора токена при клонировании:
+
+1. токен проекта (поле «Токен» в форме создания проекта) — если задан;
+2. `GITLAB_TOKEN` — только для репозиториев на сервере из `GITLAB_URL`;
+3. без авторизации.
+
+То есть один раз указав в `.env` свой GitLab и токен, можно создавать проекты
+без токена:
+
+```bash
+GITLAB_URL=https://gitlab.example.com
+GITLAB_TOKEN=<personal|project access token с read_repository>
+```
+
+`docker-compose.yml` прокидывает эти переменные в контейнер `api`; после правки
+`.env` нужен `docker compose up -d --force-recreate api`.
 
 ## Лицензия
 

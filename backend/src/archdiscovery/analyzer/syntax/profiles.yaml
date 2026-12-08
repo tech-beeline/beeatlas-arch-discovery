@@ -106,7 +106,7 @@ external_systems:
   - kind: s3
     pattern: '(\bs3\b|boto3|aws-sdk/client-s3|minio|gcs|azure.?blob|blobstorage)'
   - kind: database
-    pattern: '(sqlalchemy|datasource|repository|mybatis|hibernate|dbcontext|entityframework|gorm|sqlx|database/sql|peewee|drizzle|knex|sequelize|prisma|typeorm|sqlserver|sqlite|oracle|mssql|cassandra|dynamodb|cosmos|poco/data|poco::data|pocodata)'
+    pattern: '(sqlalchemy|datasource\b|repository|mybatis|hibernate|dbcontext|entityframework|gorm|sqlx|database/sql|peewee|drizzle|knex|sequelize|prisma|typeorm|sqlserver|sqlite|oracle|mssql|cassandra|dynamodb|cosmos|poco/data|poco::data|pocodata)'
 
 generic_methods:
   execute: [postgresql, database]

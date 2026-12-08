@@ -185,10 +185,27 @@ def _receiver(callee: str) -> str:
 _WORD_MARKER_RE: dict[str, re.Pattern[str]] = {}
 
 
-def _http_like(call: dict[str, Any]) -> bool:
+POCO_HTTP_TYPES = {"httpclientsession", "httpsclientsession"}
+
+
+def _http_like(
+    call: dict[str, Any],
+    receiver_type: str | None = None,
+    source_file: dict[str, Any] | None = None,
+) -> bool:
     callee = call["callee"].lower()
     if call.get("http_client_like"):
         return True
+    # POCO: sendRequest/receiveResponse — HTTP только когда receiver реально
+    # имеет тип HTTPClientSession/HTTPSClientSession (не по имени метода).
+    type_name = (receiver_type or "").lower()
+    if type_name in POCO_HTTP_TYPES:
+        return True
+    method = _last(call["callee"]).lower()
+    if method in {"createsession", "createclientsession"} and "httpsessionfactory" in callee:
+        imports = " ".join((source_file or {}).get("imports", [])).lower()
+        if "poco/net/httpsessionfactory" in imports or "poco::net::httpsessionfactory" in imports:
+            return True
     for marker in HTTP_CLIENT_MARKERS:
         value = marker.lower()
         if re.fullmatch(r"[a-z0-9_]+", value):
@@ -257,8 +274,11 @@ def _external_kind(
     targets: list[dict[str, Any]],
     files_by_path: dict[str, dict[str, Any]],
     receiver_type: str | None = None,
+    project_sql_kind: str = "database",
 ) -> str | None:
-    if _http_like(call):
+    if call.get("sql"):
+        return call.get("sql_kind") or project_sql_kind
+    if _http_like(call, receiver_type, source_file):
         return "http"
     callee = call["callee"]
     if _last(callee).lower() in _EXCEPTION_ACCESSORS:
@@ -277,6 +297,7 @@ def _external_kind(
     method = _last(callee).lower()
     receiver = _receiver(callee)
     imports = " ".join(source_file.get("imports", []))
+    imports_lower = imports.lower()
     if source_file.get("uses_amqp"):
         imports += " amqp"
     # producer.flush()/consumer.poll() и подобные: receiver — MQ-клиент, kind по импорту.
@@ -300,6 +321,12 @@ def _external_kind(
             allowed = allowed - {"redis", "memcached"}
         for kind, pattern in (*IMPORT_PATTERNS, *EXTERNAL_PATTERNS):
             if kind in allowed and pattern.search(imports):
+                if (
+                    kind == "database"
+                    and project_sql_kind == "postgresql"
+                    and ("poco/data" in imports_lower or "poco::data" in imports_lower)
+                ):
+                    return project_sql_kind
                 return kind
     return None
 
@@ -308,15 +335,19 @@ def build_outbound_calls(
     files: list[dict[str, Any]],
     handlers: list[dict[str, Any]],
     consumers: list[dict[str, Any]] | None = None,
+    project_sql_kind: str = "database",
 ) -> list[dict[str, Any]]:
-    entries: list[dict[str, Any]] = [
-        {
+    entries: list[dict[str, Any]] = []
+    for handler in handlers:
+        entry = {
             "operation": f"{handler['method']} {handler['path']}",
             "source": "http",
             "handler": handler["handler"],
         }
-        for handler in handlers
-    ]
+        if handler.get("start"):
+            # Для generic POCO-хендлеров старт BFS может быть в лямбде/репозитории.
+            entry["start"] = handler["start"]
+        entries.append(entry)
     for consumer in consumers or []:
         entries.append(
             {
@@ -342,9 +373,10 @@ def build_outbound_calls(
     outbound: list[dict[str, Any]] = []
 
     for entry in entries:
-        handler_symbol = entry["handler"]["symbol"]
-        handler_class = entry["handler"].get("class")
-        handler_file = entry["handler"]["file"]
+        start_spec = entry.get("start") or entry["handler"]
+        handler_symbol = start_spec["symbol"]
+        handler_class = start_spec.get("class")
+        handler_file = start_spec["file"]
         start = next(
             (
                 method
@@ -384,6 +416,7 @@ def build_outbound_calls(
                     targets,
                     files_by_path,
                     receiver_type,
+                    project_sql_kind,
                 )
                 if external_kind is not None or terminal_class:
                     outbound_key: tuple[Any, ...] = (

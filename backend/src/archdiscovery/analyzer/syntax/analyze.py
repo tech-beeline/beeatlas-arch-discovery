@@ -101,7 +101,19 @@ def analyze_syntax(
     _merge_class_types(files)
     handlers = build_handlers(files, repo_path)
     consumers = build_consumers(files)
-    outbound_calls = build_outbound_calls(files, handlers, consumers)
+    # Проект использует Poco::Data::PostgreSQL — SQL-шаги точнее помечать postgresql.
+    project_sql_kind = (
+        "postgresql"
+        if any(
+            "poco/data/postgres" in " ".join(file["imports"]).lower()
+            or "poco::data::postgres" in " ".join(file["imports"]).lower()
+            for file in files
+        )
+        else "database"
+    )
+    outbound_calls = build_outbound_calls(
+        files, handlers, consumers, project_sql_kind=project_sql_kind
+    )
     data_models = [
         *extract_data_models(files, repo_path),
         *extract_shape_models(files, repo_path),

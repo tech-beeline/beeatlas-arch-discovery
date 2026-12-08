@@ -20,6 +20,8 @@
 | — | — | очередь однопоточная, задачи выполняются по одной |
 | `DATA_DIR` | `/data` | клоны и артефакты |
 | `TOKEN_ENCRYPTION_KEY` | dev-значение | ключ шифрования токенов GitHub/GitLab |
+| `GITLAB_URL` | — | GitLab-сервер, к репозиториям которого применяется `GITLAB_TOKEN` |
+| `GITLAB_TOKEN` | — | токен по умолчанию для приватных репозиториев на `GITLAB_URL` (токен проекта приоритетнее) |
 | `CLONE_TIMEOUT` | 1200 | таймаут `git clone` (с submodules), сек |
 | `ANALYZER_TIMEOUT` | 3600 | таймаут задачи анализатора (ArchGuard по языкам), сек |
 | `KEEP_REPOS` | `false` | оставлять клон после анализа (для отладки) |
@@ -128,6 +130,7 @@ docker run --rm -v archdiscovery_data:/data -v "$PWD":/backup alpine \
 | Симптом | Что проверить |
 |---------|----------------|
 | `clone` 401/403 | токен жив и имеет доступ (`read_repository`/`Contents: read`); для публичных GitHub/GitLab токен не нужен |
+| Клон: `could not read Username ... terminal prompts disabled` | у проекта нет токена: задайте `GITLAB_URL` + `GITLAB_TOKEN` в `.env` (токен применится к репозиториям на этом сервере), либо укажите токен в проекте; после правки `.env` — `docker compose up -d --force-recreate api` |
 | `Remote branch ... not found` | ветка не указана/неверна — оставьте пустой (авто) или укажите реальную |
 | `status=failed` + ошибка | `GET /api/runs/{id}` → `error`; логи `api` |
 | C++-анализатор упал | артефакт `pipeline_warnings` в `/results`; логи `api`; doxygen в образе |

@@ -41,6 +41,29 @@ if (method == "POST" && segments.size() == 1 && segments[0] == "users") {
 `createUser → store_.createUser` (`postgresql`),
 `cache_.set` (`redis`), `producer_.publish` (`rabbitmq`).
 
+## Расширение (2026-12): Swagger-operationId, Poco::Data и typed HTTP
+
+Кроме `dispatch`/factory поддержаны встречающиеся в продуктивных POCO-сервисах
+варианты:
+
+- **Маршруты по Swagger `operationId`.** `router->addRoute("operationId", ...)`
+  сопоставляется с `paths` из `*swagger*.json`; хендлер берётся из
+  `return new ...Handler(...)`, старт BFS — `handleRequestImpl`. Для generic
+  `GetJsonString*Handler` с лямбдой старт переносится на вызываемый
+  репозиторий/сервис.
+- **Типы C++.** `std::shared_ptr<Service>`, `std::unique_ptr<...>`,
+  `Poco::JSON::Array::Ptr` и обычные объявления `Poco::Data::Session session`
+  выводятся в имя класса без шаблонных аргументов и namespace-префикса.
+- **Poco::Data SQL.** `session << SQL` индексируется как `operator<<` и
+  классифицируется как `postgresql`/`database` только при типе receiver'а
+  `Session`/`Statement`/`SessionPool`; `std::cout << "SELECT ..."` — нет.
+- **Poco HTTP.** `sendRequest`/`receiveResponse`/`createClientSession` дают
+  `http` только при типе `HTTPClientSession`/`HTTPSClientSession` (или
+  `HTTPSessionFactory` в callee), а не по одному имени метода.
+
+Старые детекторы `dispatch`/`segments` и factory/`hasSubstr` сохранены без
+изменения поведения.
+
 ## Последствия
 
 - (+) C++ POCO-сервисы видны в `/handlers`, `/outbound-calls`, `api_flows`.

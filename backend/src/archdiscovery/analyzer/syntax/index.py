@@ -55,6 +55,23 @@ JAVA_TYPE_RE = re.compile(
     r"\b([A-Z][A-Za-z0-9_<>?, ]*?)\s+([a-z_]\w*)\s*(?=[=;,\)]|$)", re.MULTILINE
 )
 CPP_TYPE_RE = re.compile(r"\b([A-Z]\w*(?:::\w+)*)\s*[&*]+\s*([a-z_]\w*)")
+# C++ smart pointers / optional: std::shared_ptr<ns::Service> service.
+CPP_SMART_PTR_RE = re.compile(
+    r"\b(?:std::)?(?:shared_ptr|unique_ptr|weak_ptr|optional)\s*<\s*"
+    r"((?:const\s+)?[A-Za-z_]\w*(?:::\w+)*(?:\s*<[^<>]*>)?)\s*>\s+"
+    r"([A-Za-z_]\w*)"
+)
+# Обычные C++-объявления с заглавным типом: Poco::Data::Session session = ...
+# Ограничиваем начало строки/после ;{ }, чтобы не цеплять возвращаемые типы.
+CPP_DECL_TYPE_RE = re.compile(
+    r"(?m)(?:^|[;{}])\s*((?:[A-Za-z_]\w*::)*[A-Z]\w*(?:\s*<[^<>]*>)?)"
+    r"\s+([a-z_]\w*)\s*(?=[=;({,])"
+)
+SQL_KEYWORD_RE = re.compile(
+    r"\b(SELECT|INSERT|UPDATE|DELETE|MERGE|WITH|CREATE|ALTER|TRUNCATE)\b", re.IGNORECASE
+)
+# Типы, у которых operator<< — это SQL-запрос в Poco::Data.
+POCO_DATA_TYPE_NAMES = {"Session", "Statement", "SessionPool", "Bulk", "Row"}
 HTTP_CLIENT_RE = re.compile("(?i)" + "|".join(re.escape(marker) for marker in HTTP_CLIENT_MARKERS))
 
 
@@ -129,6 +146,22 @@ def _strings(node: Node, source: bytes) -> list[str]:
     return [_text(item, source) for item in _walk(node, source) if item.type in STRING_TYPES]
 
 
+def _sql_literal(node: Node, source: bytes) -> str:
+    """Содержимое строкового литерала без префиксов/кавычек (в т.ч. raw R"(...)")."""
+    for item in _walk(node, source):
+        if item.type not in STRING_TYPES:
+            continue
+        raw = _text(item, source).strip()
+        raw_match = re.match(r'^(?:u8|u|U|L)?R"([^()]*)\((.*)\)\1"$', raw, re.DOTALL)
+        if raw_match:
+            return raw_match.group(2).strip()
+        plain_match = re.match(r'^(?:u8|u|U|L)?"(.*)"$', raw, re.DOTALL)
+        if plain_match:
+            return plain_match.group(1).strip()
+        return raw.strip("'\"")
+    return ""
+
+
 def _walk(node: Node, source: bytes):
     yield node
     for child in node.children:
@@ -179,17 +212,39 @@ def owner_for_annotation(
     return None
 
 
+def _normalize_type_name(value: str) -> str:
+    """Имя типа без шаблонных аргументов, указателей и namespace-префикса."""
+    value = re.sub(r"^(?:const|volatile)\s+", "", value.strip())
+    value = value.rstrip(">")
+    value = value.split("<", 1)[0]
+    value = value.replace("*", "").replace("&", "").strip()
+    parts = [part for part in value.split("::") if part]
+    if len(parts) > 1 and parts[-1] in {"Ptr", "SharedPtr", "UniquePtr", "AutoPtr"}:
+        # Poco::JSON::Array::Ptr — это Array, а не отдельный тип Ptr.
+        return parts[-2].strip()
+    value = parts[-1] if parts else value
+    return value.strip()
+
+
 def _infer_types(text: str) -> dict[str, str]:
     types: dict[str, str] = {}
+    # Сначала C++ smart pointers: для std::shared_ptr<ns::Service> _service
+    # старые эвристики давали "Service>" и ломали разрешение receiver'а.
+    for type_name, name in CPP_SMART_PTR_RE.findall(text):
+        types.setdefault(name, _normalize_type_name(type_name))
     for name, type_name in TYPE_ANNOTATION_RE.findall(text):
-        types[name] = type_name.split("<", 1)[0].split(".")[-1]
+        types.setdefault(name, _normalize_type_name(type_name.split("<", 1)[0].split(".")[-1]))
+    for type_name, name in CPP_TYPE_RE.findall(text):
+        types.setdefault(name, _normalize_type_name(type_name))
+    for type_name, name in CPP_DECL_TYPE_RE.findall(text):
+        types.setdefault(name, _normalize_type_name(type_name))
+    # Java-эвристика — последней: она слишком общая и на C++-объявлениях
+    # (Array::Ptr deduped) иначе выигрывает у более точного CPP_DECL_TYPE_RE.
     for type_name, name in JAVA_TYPE_RE.findall(text):
-        base = type_name.split("<", 1)[0].strip().split(".")[-1]
+        base = _normalize_type_name(type_name.split("<", 1)[0].strip().split(".")[-1])
         if base not in {"public", "private", "protected", "final", "static"}:
             types.setdefault(name, base)
-    for type_name, name in CPP_TYPE_RE.findall(text):
-        types.setdefault(name, type_name)
-    return types
+    return {name: value for name, value in types.items() if name and value}
 
 
 def analyze_file(path: Path, repo: Path) -> dict[str, Any]:
@@ -201,6 +256,8 @@ def analyze_file(path: Path, repo: Path) -> dict[str, Any]:
     lowered = source.decode("utf-8", "replace").lower()
     # Библиотеки, использование которых видно в тексте файла (в т.ч. через заголовки).
     uses_amqp = "amqp::" in lowered or "amqpcpp" in lowered
+    uses_poco_data = "poco/data" in lowered or "poco::data" in lowered or "pocodata" in lowered
+    uses_poco_postgres = "poco/data/postgres" in lowered or "poco::data::postgres" in lowered
 
     imports: list[str] = []
     classes: list[str] = []
@@ -208,6 +265,7 @@ def analyze_file(path: Path, repo: Path) -> dict[str, Any]:
     methods: list[dict[str, Any]] = []
     annotations: list[dict[str, Any]] = []
     calls: list[dict[str, Any]] = []
+    sql_candidates: list[dict[str, Any]] = []
     owners: list[dict[str, Any]] = []
 
     def visit(node: Node, current_class: str | None, current_function: str | None) -> None:
@@ -269,6 +327,28 @@ def analyze_file(path: Path, repo: Path) -> dict[str, Any]:
                     "http_client_like": bool(HTTP_CLIENT_RE.search(name)),
                 }
             )
+        if language == "cpp" and node.type == "binary_expression":
+            operator = node.child_by_field_name("operator")
+            left = node.child_by_field_name("left")
+            right = node.child_by_field_name("right")
+            if (
+                operator is not None
+                and _text(operator, source) == "<<"
+                and left is not None
+                and right is not None
+            ):
+                sql_text = _sql_literal(right, source)
+                if sql_text and SQL_KEYWORD_RE.search(sql_text):
+                    sql_candidates.append(
+                        {
+                            "left": _text(left, source).strip(),
+                            "sql": sql_text,
+                            "file": relative,
+                            "line": _line(node),
+                            "caller": current_function or "",
+                            "owner_class": current_class,
+                        }
+                    )
         if node.type in ANNOTATION_TYPES:
             annotations.append(
                 {
@@ -321,6 +401,36 @@ def analyze_file(path: Path, repo: Path) -> dict[str, Any]:
             types.update(own_types[other_index])
         types.update(own_types[index])
         method["types"] = types
+
+    # SQL через Poco::Data (`session << SELECT ...`) — не call_expression, поэтому
+    # добавляем его отдельно, только если receiver имеет тип Session/Statement.
+    method_types = {
+        (method["file"], method.get("class"), method["name"]): method.get("types") or {}
+        for method in methods
+    }
+    for candidate in sql_candidates:
+        base = re.split(r"\.|->", candidate["left"])[-1].strip().lstrip("*&")
+        receiver_type = method_types.get(
+            (candidate["file"], candidate["owner_class"], candidate["caller"]), {}
+        ).get(base)
+        if receiver_type not in POCO_DATA_TYPE_NAMES and not (
+            uses_poco_data and base in {"session", "stmt", "statement", "check_schema"}
+        ):
+            continue
+        calls.append(
+            {
+                "callee": f"{candidate['left']}.operator<<",
+                "file": candidate["file"],
+                "line": candidate["line"],
+                "caller": candidate["caller"],
+                "owner_class": candidate["owner_class"],
+                "urls": [],
+                "literals": [candidate["sql"]],
+                "http_client_like": False,
+                "sql": True,
+                "sql_kind": "postgresql" if uses_poco_postgres else None,
+            }
+        )
 
     return {
         "file": relative,

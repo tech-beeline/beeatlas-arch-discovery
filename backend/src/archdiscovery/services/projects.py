@@ -11,6 +11,31 @@ from archdiscovery.services.errors import NotFoundError
 from archdiscovery.vcs.provider import detect_provider
 
 
+def repo_url_variants(url: str) -> list[str]:
+    """Нормализованные варианты URL для сопоставления проекта.
+
+    Игнорируем регистр, хвостовой «/» и суффикс «.git»:
+    `…/demo`, `…/demo/` и `…/demo.git` — один репозиторий.
+    """
+    value = url.strip().rstrip("/")
+    variants = {value.lower()}
+    if value.lower().endswith(".git"):
+        variants.add(value[:-4].lower())
+    else:
+        variants.add(f"{value}.git".lower())
+    return list(variants)
+
+
+def find_project_by_url(session: Session, url: str) -> Project | None:
+    """Проект по URL репозитория (с учётом вариантов) или None."""
+    variants = repo_url_variants(url)
+    return session.scalars(
+        select(Project)
+        .where(func.lower(func.rtrim(Project.repo_url, "/")).in_(variants))
+        .order_by(Project.created_at)
+    ).first()
+
+
 class ProjectService:
     def __init__(self, session: Session, cipher: TokenCipher) -> None:
         self._session = session
@@ -26,6 +51,13 @@ class ProjectService:
             token_encrypted=(self._cipher.encrypt(payload.token) if payload.token else None),
         )
         self._session.add(project)
+        self._session.commit()
+        self._session.refresh(project)
+        return project
+
+    def set_token(self, project: Project, token: str | None) -> Project:
+        """Обновить токен (хранится зашифрованным)."""
+        project.token_encrypted = self._cipher.encrypt(token) if token else None
         self._session.commit()
         self._session.refresh(project)
         return project
